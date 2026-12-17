@@ -21,7 +21,7 @@ k8s-infra/
 └── platform/                   # Слой 3 (100% чистый K8s, катится через Argo CD)
     ├── apps/                   # App-of-Apps: Argo CD config, tenants, CNPG, Traefik, cert-manager, descheduler
     ├── argocd-config/          # локальные аккаунты и строгий multi-tenant RBAC
-    ├── tenants/                # изолированные Namespace + AppProject + ResourceQuota (владелец + друг)
+    ├── tenants/                # изолированные Namespace + AppProject + ResourceQuota (satont + lexot)
     ├── cert-manager-issuers/   # Let's Encrypt HTTP-01 ClusterIssuers (общие TLS Secret'ы для всех Traefik)
     └── examples/               # шаблоны CNPG Cluster (PG 18.1 под NVMe) и Traefik IngressRoute + TLS
 ```
@@ -151,19 +151,19 @@ kubectl get nodes -o wide
 
 ---
 
-## Multi-Tenant Argo CD (общий на тебя и друга)
+## Multi-Tenant Argo CD (общий на `satont` и `lexot`)
 
 Разграничение прав описано декларативно в:
-- [`platform/argocd-config/argocd-cm.yaml`](platform/argocd-config/argocd-cm.yaml) — список локальных аккаунтов (`satont`, `friend`),
+- [`platform/argocd-config/argocd-cm.yaml`](platform/argocd-config/argocd-cm.yaml) — список локальных аккаунтов (`satont`, `lexot`),
 - [`platform/argocd-config/argocd-rbac-cm.yaml`](platform/argocd-config/argocd-rbac-cm.yaml) — RBAC (`policy.default: ""` — по умолчанию всё запрещено),
-- [`platform/tenants/tenant-owner.yaml`](platform/tenants/tenant-owner.yaml) и [`platform/tenants/tenant-friend.yaml`](platform/tenants/tenant-friend.yaml) — отдельные `Namespace`, `AppProject`, `ResourceQuota` и `LimitRange`.
+- [`platform/tenants/tenant-owner.yaml`](platform/tenants/tenant-owner.yaml) и [`platform/tenants/tenant-lexot.yaml`](platform/tenants/tenant-lexot.yaml) — отдельные `Namespace`, `AppProject`, `ResourceQuota` и `LimitRange`.
 
-### Что видит и может друг (`friend`)
+### Что видит и может `lexot`
 - Логинится под своим логином/паролем в общий Argo CD UI.
-- Видит **только** свой проект `tenant-friend` и свои приложения в namespace `friend`.
+- Видит **только** свой проект `tenant-lexot` и свои приложения в namespace `lexot`.
 - **Не видит** платформу, чужие приложения, чужие секреты и логи.
 - **Не может** создавать cluster-scoped ресурсы (`ClusterRole`, `Namespace`, `StorageClass`) и менять свою `ResourceQuota` / `LimitRange`.
-- **Может** полноценно деплоить свои `Deployment`/`StatefulSet`, `Traefik IngressRoute`, `cert-manager Certificate` и даже собственный `CNPG Cluster` внутри namespace `friend`.
+- **Может** полноценно деплоить свои `Deployment`/`StatefulSet`, `Traefik IngressRoute`, `cert-manager Certificate` и даже собственный `CNPG Cluster` внутри namespace `lexot`.
 
 ### Как выдать пароли после бутстрапа (пароли НЕ хранятся в git)
 
@@ -179,9 +179,9 @@ kubectl get nodes -o wide
    ```bash
    argocd login localhost:8080 --insecure --username admin
    argocd account update-password --account satont --new-password '<твой-надёжный-пароль>'
-   argocd account update-password --account friend --new-password '<пароль-друга>'
+   argocd account update-password --account lexot --new-password '<пароль-lexot>'
    ```
-4. В [`platform/tenants/tenant-friend.yaml`](platform/tenants/tenant-friend.yaml) укажи реальный GitHub/GitLab URL репозиториев друга в `sourceRepos` и при необходимости подправь `ResourceQuota`.
+4. В [`platform/tenants/tenant-lexot.yaml`](platform/tenants/tenant-lexot.yaml) проверь/укажи реальный GitHub/GitLab URL репозиториев `lexot` в `sourceRepos` и при необходимости подправь `ResourceQuota`.
 
 ---
 

@@ -1,19 +1,19 @@
-# Friend tenant: isolated Namespace + ResourceQuota + strict Argo CD AppProject.
-# Friend cannot view/deploy outside namespace "friend" and cannot create cluster-scoped resources.
+# lexot tenant: isolated Namespace + ResourceQuota + strict Argo CD AppProject.
+# lexot cannot view/deploy outside namespace "lexot" and cannot create cluster-scoped resources.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: friend
+  name: lexot
   labels:
-    tenant: friend
+    tenant: lexot
 ---
-# Safety guardrail so a runaway workload in friend's namespace cannot starve shared workers.
+# Safety guardrail so a runaway workload in lexot's namespace cannot starve shared workers.
 # Adjust limits to whatever share of the cluster you want to allocate.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
-  name: friend-quota
-  namespace: friend
+  name: lexot-quota
+  namespace: lexot
 spec:
   hard:
     requests.cpu: "2"
@@ -26,8 +26,8 @@ spec:
 apiVersion: v1
 kind: LimitRange
 metadata:
-  name: friend-defaults
-  namespace: friend
+  name: lexot-defaults
+  namespace: lexot
 spec:
   limits:
     - type: Container
@@ -41,16 +41,16 @@ spec:
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: tenant-friend
+  name: tenant-lexot
   namespace: argocd
 spec:
-  description: Isolated namespace and apps for friend
-  # Restrict to your friend's GitHub/GitLab repositories (e.g. "https://github.com/friend-user/*")
+  description: Isolated namespace and apps for lexot
+  # Restrict to lexot's GitHub/GitLab repositories
   sourceRepos:
-    - "https://github.com/friend-org/*"
+    - "https://github.com/lexot/*"
   destinations:
     - server: https://kubernetes.default.svc
-      namespace: friend
+      namespace: lexot
   # No cluster-scoped resources (cannot create ClusterRoles, Namespaces, StorageClasses, etc.)
   clusterResourceWhitelist: []
   # Cannot modify their own ResourceQuota / LimitRange
@@ -59,7 +59,7 @@ spec:
       kind: ResourceQuota
     - group: ""
       kind: LimitRange
-  # Allow standard workloads + Traefik IngressRoutes + cert-manager Certificates + CNPG Clusters inside ns "friend"
+  # Allow standard workloads + Traefik IngressRoutes + cert-manager Certificates + CNPG Clusters inside ns "lexot"
   namespaceResourceWhitelist:
     - group: ""
       kind: "*"

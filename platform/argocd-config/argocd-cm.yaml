@@ -1,7 +1,7 @@
 # Argo CD core config & local user accounts.
 # Passwords are NEVER stored in git — set them after bootstrap via:
 #   argocd account update-password --account satont --new-password ...
-#   argocd account update-password --account friend --new-password ...
+#   argocd account update-password --account lexot --new-password ...
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -16,7 +16,7 @@ data:
 
   # Local accounts (apiKey allows CI/CLI tokens, login allows UI access)
   accounts.satont: apiKey, login
-  accounts.friend: apiKey, login
+  accounts.lexot: apiKey, login
 
   # Disable default built-in admin account once your personal account works (optional):
   # admin.enabled: "false"

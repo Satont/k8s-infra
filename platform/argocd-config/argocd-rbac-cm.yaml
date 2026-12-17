@@ -15,13 +15,13 @@ data:
     # Cluster owner — full admin access (platform + all tenants)
     g, satont, role:admin
 
-    # Friend — strictly scoped to AppProject "tenant-friend" (namespace "friend")
-    p, role:tenant-friend, projects, get, tenant-friend, allow
-    p, role:tenant-friend, applications, *, tenant-friend/*, allow
-    p, role:tenant-friend, logs, get, tenant-friend/*, allow
-    p, role:tenant-friend, repositories, get, *, allow
+    # lexot — strictly scoped to AppProject "tenant-lexot" (namespace "lexot")
+    p, role:tenant-lexot, projects, get, tenant-lexot, allow
+    p, role:tenant-lexot, applications, *, tenant-lexot/*, allow
+    p, role:tenant-lexot, logs, get, tenant-lexot/*, allow
+    p, role:tenant-lexot, repositories, get, *, allow
     # Optional: allow adding their own private Git repos in Argo CD UI:
-    # p, role:tenant-friend, repositories, create, *, allow
+    # p, role:tenant-lexot, repositories, create, *, allow
     # Optional: allow exec into pods inside their own apps:
-    # p, role:tenant-friend, exec, create, tenant-friend/*, allow
-    g, friend, role:tenant-friend
+    # p, role:tenant-lexot, exec, create, tenant-lexot/*, allow
+    g, lexot, role:tenant-lexot

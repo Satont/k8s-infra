@@ -3,4 +3,4 @@ kind: Kustomization
 
 resources:
   - tenant-owner.yaml
-  - tenant-friend.yaml
+  - tenant-lexot.yaml
