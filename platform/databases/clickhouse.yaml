@@ -1,0 +1,92 @@
+# Shared HA ClickHouse cluster: 1 shard x 2 Active-Active replicas coordinated by main-chk.
+# Survives loss of any single worker node with 0s downtime for ReplicatedMergeTree tables.
+# Prerequisites: create Secret `clickhouse-users` with sha256 password hashes (see secrets.example.yaml).
+apiVersion: clickhouse.altinity.com/v1
+kind: ClickHouseInstallation
+metadata:
+  name: main-ch
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+spec:
+  configuration:
+    zookeeper:
+      nodes:
+        - host: chk-main-chk-main-chk-0-0.databases.svc.cluster.local
+          port: 2181
+        - host: chk-main-chk-main-chk-0-1.databases.svc.cluster.local
+          port: 2181
+        - host: chk-main-chk-main-chk-0-2.databases.svc.cluster.local
+          port: 2181
+    clusters:
+      - name: main
+        layout:
+          shardsCount: 1
+          replicasCount: 2
+    # Allow parameterless `ENGINE = ReplicatedMergeTree()` in migrations
+    settings:
+      default_replica_path: /clickhouse/tables/{uuid}/{shard}
+      default_replica_name: "{replica}"
+      # Keep system log tables bounded so disk doesn't grow silently
+      query_log/ttl: event_date + INTERVAL 7 DAY
+      metric_log/ttl: event_date + INTERVAL 7 DAY
+      asynchronous_metric_log/ttl: event_date + INTERVAL 7 DAY
+    profiles:
+      owner_profile/max_memory_usage: 2147483648
+      owner_profile/max_execution_time: 60
+      lexot_profile/max_memory_usage: 1073741824
+      lexot_profile/max_execution_time: 30
+    users:
+      owner/password_sha256_hex:
+        valueFrom:
+          secretKeyRef:
+            name: clickhouse-users
+            key: owner_password_sha256
+      owner/profile: owner_profile
+      owner/networks/ip:
+        - "::/0"
+      owner/access_management: 1
+      lexot/password_sha256_hex:
+        valueFrom:
+          secretKeyRef:
+            name: clickhouse-users
+            key: lexot_password_sha256
+      lexot/profile: lexot_profile
+      lexot/networks/ip:
+        - "::/0"
+      lexot/allow_databases/database:
+        - lexot
+  defaults:
+    templates:
+      podTemplate: ch-pod
+      dataVolumeClaimTemplate: ch-data
+  templates:
+    podTemplates:
+      - name: ch-pod
+        spec:
+          affinity:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      clickhouse.altinity.com/chi: main-ch
+                  topologyKey: kubernetes.io/hostname
+          containers:
+            - name: clickhouse
+              image: clickhouse/clickhouse-server:26.7-alpine
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 1Gi
+                limits:
+                  cpu: "2"
+                  memory: 3Gi
+    volumeClaimTemplates:
+      - name: ch-data
+        spec:
+          storageClassName: local-path
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 40Gi

@@ -1,0 +1,34 @@
+# Declarative databases inside shared `main-pg`.
+# Add a new project DB by adding a Database resource + role in postgres.yaml (+ pool in pgdog.yaml).
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: main-pg-owner
+  namespace: databases
+spec:
+  name: owner
+  owner: owner
+  databaseReclaimPolicy: retain
+  cluster:
+    name: main-pg
+  extensions:
+    - name: pg_stat_statements
+    - name: citext
+    - name: pg_trgm
+    - name: uuid-ossp
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: main-pg-lexot
+  namespace: databases
+spec:
+  name: lexot
+  owner: lexot
+  databaseReclaimPolicy: retain
+  cluster:
+    name: main-pg
+  extensions:
+    - name: pg_stat_statements
+    - name: pg_trgm
+    - name: uuid-ossp

@@ -18,12 +18,13 @@ k8s-infra/
 │   ├── site.yml                # первичная установка или добавление новых нод (--limit)
 │   ├── remove-node.yml         # безопасный drain + защита от потери etcd/CNPG + удаление ноды
 │   └── upgrade-k3s.yml         # rolling-обновление k3s по 1 ноде без даунтайма
-└── platform/                   # Слой 3 (100% чистый K8s, катится через Argo CD)
-    ├── apps/                   # App-of-Apps: Argo CD config, tenants, CNPG, Traefik, cert-manager, descheduler
+└── platform/                   # Слой 3 (100% чистый K8s + Helm-чарты через Argo CD)
+    ├── apps/                   # App-of-Apps (8 официальных Helm-чартов + конфиги)
     ├── argocd-config/          # локальные аккаунты и строгий multi-tenant RBAC
     ├── tenants/                # изолированные Namespace + AppProject + ResourceQuota (satont + lexot)
+    ├── databases/              # общие HA БД: 3× CNPG Postgres + 3× PgDog + 2× ClickHouse + 3× Keeper
     ├── cert-manager-issuers/   # Let's Encrypt HTTP-01 ClusterIssuers (общие TLS Secret'ы для всех Traefik)
-    └── examples/               # шаблоны CNPG Cluster (PG 18.1 под NVMe) и Traefik IngressRoute + TLS
+    └── examples/               # шаблоны CNPG Cluster и Traefik IngressRoute + TLS
 ```
 
 ---
@@ -140,7 +141,18 @@ kubectl get nodes -o wide
 
 После `make ansible-site` на кластере уже крутятся:
 - HA `k3s` с embedded `etcd`,
-- `Argo CD`, который сам выкатывает `cnpg-operator`, `traefik`, `cert-manager`, `descheduler` и namespace'ы тенантов из `platform/apps/`.
+- `Argo CD`, который сам выкатывает платформенные Helm-чарты из `platform/apps/`:
+
+| Компонент | Официальный Helm-чарт | Версия | Назначение |
+| --- | --- | --- | --- |
+| **CloudNativePG** | `cloudnative-pg/cloudnative-pg` | `0.30.0` | Оператор HA PostgreSQL 18.1 |
+| **Altinity ClickHouse** | `altinity/altinity-clickhouse-operator` | `0.28.0` | Оператор HA ClickHouse + Keeper |
+| **Traefik** | `traefik/traefik` | `43.3.1` | Ingress `DaemonSet` на `hostPort: 80/443` |
+| **cert-manager** | `jetstack/cert-manager` | `v1.21.4` | Let's Encrypt TLS в общих K8s `Secret` |
+| **Descheduler** | `descheduler/descheduler` | `0.37.0` | Авто-ребалансировка подов при добавлении нод |
+| **VictoriaMetrics Stack** | `victoriametrics/victoria-metrics-k8s-stack` | `0.100.2` | `VMSingle` + `VMAgent` + `node-exporter` + `kube-state-metrics` + **общая Grafana** |
+| **VictoriaLogs** | `victoriametrics/victoria-logs-single` | `0.13.15` | Общее хранилище логов (~80 MiB RAM) |
+| **Grafana Alloy** | `grafana/alloy` | `1.17.0` | DaemonSet сборщик логов всех подов → VictoriaLogs |
 
 ### Настройка Tencent Cloud (порты 80 / 443)
 
@@ -182,6 +194,41 @@ kubectl get nodes -o wide
    argocd account update-password --account lexot --new-password '<пароль-lexot>'
    ```
 4. В [`platform/tenants/tenant-lexot.yaml`](platform/tenants/tenant-lexot.yaml) проверь/укажи реальный GitHub/GitLab URL репозиториев `lexot` в `sourceRepos` и при необходимости подправь `ResourceQuota`.
+
+---
+
+## Общие HA Базы данных (`namespace: databases`)
+
+Слой [`platform/databases/`](platform/databases/) разворачивает один отказоустойчивый пул БД на весь кластер:
+- **3× CloudNativePG PostgreSQL 18.1 (`main-pg`)** — SYNC `ANY 1` (RPO=0) на выделенных `role=postgres` нодах, локальный NVMe + декларативные роли и базы (`owner`, `lexot`).
+- **3× PgDog (`pgdog.databases.svc:6432`)** — общий пулер на воркерах (`trafficDistribution: PreferClose`), отдельные лимиты `pool_size` на каждую БД и опциональный Read/Write split.
+- **2× ClickHouse Active-Active (`main-ch`) + 3× ClickHouse Keeper (`main-chk`)** — 0 секунд простоя при падении любой ноды, настроен `default_replica_path` (можно писать просто `ENGINE = ReplicatedMergeTree()`).
+
+### Первичная заливка секретов БД (до синхронизации `databases`)
+```bash
+# Скопируй platform/databases/secrets.example.yaml, подставь реальные пароли (и SHA-256 для ClickHouse)
+# и примени напрямую в кластер (файл НЕ коммить в публичный GitHub!):
+kubectl create namespace databases --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f /path/to/local/databases-secrets.yaml
+```
+
+### Адреса подключения из любого namespace
+- **PostgreSQL через PgDog (пулинг + RW-split):** `postgres://<user>:<pass>@pgdog.databases.svc:6432/<db>`
+- **PostgreSQL напрямую (для миграций / `LISTEN/NOTIFY`):** `postgres://<user>:<pass>@main-pg-rw.databases.svc:5432/<db>`
+- **ClickHouse (HTTP / Native):** `clickhouse-main-ch.databases.svc:8123` / `:9000`
+  *(Базы создавай с `ENGINE = Replicated('/clickhouse/databases/<db>', '{shard}', '{replica}')`, а таблицы с `ENGINE = ReplicatedMergeTree()` — тогда DDL и данные реплицируются на обе ноды автоматически.)*
+
+---
+
+## Общая Observability (`namespace: observability`)
+
+Устанавливается автоматически через Helm-чарты `victoria-metrics-k8s-stack`, `victoria-logs-single` и `alloy`:
+- В **Grafana** уже из коробки подключены `VictoriaMetrics` (с готовыми K8s/Node/Pod дашбордами) и `VictoriaLogs`.
+- Пароль встроенного `admin` Grafana берётся из секрета чарта:
+  ```bash
+  kubectl -n observability get secret vm-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
+  ```
+- В Grafana создай пользователей `satont` (`Admin`) и `lexot` (`Viewer` на общую папку Kubernetes + `Editor` на свою папку `lexot`; при необходимости жёсткой изоляции логов вынеси `lexot` во вторую Organization с заголовком `AccountID` в VictoriaLogs datasource).
 
 ---
 

@@ -1,0 +1,96 @@
+# Shared 3-node CloudNativePG PostgreSQL 18.1 cluster (SYNC RPO=0) on dedicated postgres nodes.
+# One cluster serves multiple projects via declarative managed.roles + Database CRDs (postgres-databases.yaml).
+# Prerequisites: create Secrets `pg-role-owner` and `pg-role-lexot` (see secrets.example.yaml).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: main-pg
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie
+  primaryUpdateStrategy: unsupervised
+
+  affinity:
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+    nodeSelector:
+      role: postgres
+    tolerations:
+      - key: dedicated
+        operator: Equal
+        value: postgres
+        effect: NoSchedule
+
+  monitoring:
+    enablePodMonitor: true
+
+  managed:
+    roles:
+      - name: owner
+        ensure: present
+        login: true
+        connectionLimit: 120
+        passwordSecret:
+          name: pg-role-owner
+      - name: lexot
+        ensure: present
+        login: true
+        connectionLimit: 40
+        passwordSecret:
+          name: pg-role-lexot
+
+  postgresql:
+    # Quorum synchronous replication (RPO=0) — ~0ms overhead when all 3 nodes are in ONE DC (<1ms RTT).
+    synchronous:
+      method: any
+      number: 1
+    shared_preload_libraries:
+      - pg_stat_statements
+    parameters:
+      # Tuned for 4 vCPU / 8 GB RAM / Local NVMe (e.g. CX33)
+      shared_buffers: "2GB"
+      effective_cache_size: "5GB"
+      work_mem: "16MB"
+      maintenance_work_mem: "512MB"
+      huge_pages: "off"
+      max_connections: "300"
+      # NVMe + PostgreSQL 18 AIO
+      random_page_cost: "1.1"
+      effective_io_concurrency: "200"
+      maintenance_io_concurrency: "100"
+      io_method: "worker"
+      io_workers: "4"
+      wal_compression: "zstd"
+      wal_buffers: "32MB"
+      min_wal_size: "1GB"
+      max_wal_size: "4GB"
+      checkpoint_timeout: "15min"
+      checkpoint_completion_target: "0.9"
+      bgwriter_delay: "50ms"
+      bgwriter_lru_maxpages: "400"
+      bgwriter_lru_multiplier: "4.0"
+      max_worker_processes: "8"
+      max_parallel_workers: "4"
+      max_parallel_workers_per_gather: "2"
+      max_parallel_maintenance_workers: "2"
+      jit: "off"
+      autovacuum_max_workers: "3"
+      autovacuum_naptime: "15s"
+      autovacuum_vacuum_cost_limit: "1000"
+      autovacuum_vacuum_scale_factor: "0.05"
+      autovacuum_analyze_scale_factor: "0.02"
+
+  storage:
+    storageClass: local-path
+    size: 40Gi
+
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2560Mi
+    limits:
+      cpu: "3500m"
+      memory: 4608Mi

@@ -1,0 +1,41 @@
+# Shared VictoriaLogs (single-node, ~80 MiB RAM) for all cluster pod logs.
+# Supports native multi-tenancy via AccountID header when strict tenant log isolation is enabled.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: victoria-logs
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: https://victoriametrics.github.io/helm-charts/
+    chart: victoria-logs-single
+    targetRevision: 0.13.15
+    helm:
+      releaseName: victoria-logs
+      valuesObject:
+        server:
+          retentionPeriod: 14d
+          persistentVolume:
+            enabled: true
+            storageClassName: local-path
+            size: 30Gi
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

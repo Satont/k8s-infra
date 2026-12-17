@@ -5,7 +5,12 @@ resources:
   - argocd-config.yaml
   - tenants.yaml
   - cnpg-operator.yaml
+  - clickhouse-operator.yaml
   - traefik.yaml
   - cert-manager.yaml
   - cert-manager-issuers.yaml
   - descheduler.yaml
+  - victoria-logs.yaml
+  - victoria-metrics.yaml
+  - alloy.yaml
+  - databases.yaml

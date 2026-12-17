@@ -12,7 +12,7 @@ spec:
   source:
     repoURL: https://kubernetes-sigs.github.io/descheduler/
     chart: descheduler
-    targetRevision: 0.32.2
+    targetRevision: 0.37.0
     helm:
       releaseName: descheduler
       valuesObject:

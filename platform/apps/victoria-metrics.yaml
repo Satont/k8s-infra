@@ -1,0 +1,115 @@
+# Shared Observability Stack via official victoria-metrics-k8s-stack Helm chart:
+#   - VMSingle (metrics storage, ~200 MiB RAM, PromQL-compatible)
+#   - VMAgent (auto-scrapes K8s, CNPG, PgDog, ClickHouse, Traefik Service/PodMonitors)
+#   - node-exporter + kube-state-metrics
+#   - Shared Grafana preloaded with K8s/Node/Compute dashboards + VictoriaLogs datasource
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: victoria-metrics
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://victoriametrics.github.io/helm-charts/
+    chart: victoria-metrics-k8s-stack
+    targetRevision: 0.100.2
+    helm:
+      releaseName: vm-stack
+      valuesObject:
+        fullnameOverride: vm
+        vmsingle:
+          enabled: true
+          spec:
+            retentionPeriod: "14d"
+            storage:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: local-path
+                  resources:
+                    requests:
+                      storage: 25Gi
+            resources:
+              requests:
+                cpu: 100m
+                memory: 256Mi
+              limits:
+                cpu: "2"
+                memory: 1536Mi
+        vmagent:
+          enabled: true
+          spec:
+            scrapeInterval: 30s
+            selectAllByDefault: true
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                cpu: 500m
+                memory: 512Mi
+        vmalert:
+          enabled: false
+        alertmanager:
+          enabled: false
+        # Shared Grafana for satont (Admin) and lexot (Viewer on shared K8s folder + Editor on own folder/org)
+        grafana:
+          enabled: true
+          plugins:
+            - victoriametrics-logs-datasource
+          grafana.ini:
+            server:
+              # Replace with your real Grafana domain
+              root_url: https://grafana.example.com
+            users:
+              allow_sign_up: false
+              default_theme: dark
+            auth.anonymous:
+              enabled: false
+          persistence:
+            enabled: true
+            storageClassName: local-path
+            size: 5Gi
+          additionalDataSources:
+            - name: VictoriaLogs
+              type: victoriametrics-logs-datasource
+              access: proxy
+              url: http://victoria-logs-victoria-logs-single-server.observability.svc:9428
+              isDefault: false
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+        prometheus-node-exporter:
+          enabled: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+        kube-state-metrics:
+          enabled: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

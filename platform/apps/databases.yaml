@@ -1,0 +1,29 @@
+# Shared HA Databases tier (namespace `databases`):
+#   - 3x CloudNativePG PostgreSQL 18.1 (SYNC RPO=0 on dedicated postgres nodes)
+#   - 3x PgDog shared pooler on worker nodes (per-DB pool_size + optional RW-split)
+#   - 2x ClickHouse Active-Active + 3x ClickHouse Keeper (quorum 2/3)
+# NOTE: Seed Secrets from platform/databases/secrets.example.yaml before syncing!
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: databases
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Satont/k8s-infra.git
+    targetRevision: main
+    path: platform/databases
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: databases
+  syncPolicy:
+    # Keep manual prune=false so databases are never accidentally deleted on git changes
+    automated:
+      prune: false
+      selfHeal: false
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
