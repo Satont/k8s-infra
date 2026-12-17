@@ -54,6 +54,9 @@ kubeconfig: ## Fetch k3s kubeconfig from first control-plane node into ./kubecon
 	echo "Saved ./kubeconfig (server=https://$$CP_IP:6443). Prefer switching server IP to Tailscale IP once connected."
 
 check-clean: ## Guard against accidentally committing unignored secrets/state
-	@git status --short | grep -E '(\.env$$|\.tfstate|inventory\.yml|all\.yml|terraform\.tfvars$$|kubeconfig|\.age$$)' && \
-		(echo "ERROR: Sensitive file tracked or staged!" && exit 1) || \
-		echo "OK: No sensitive files detected in git status."
+	@if git status --short | grep -E '(\.env$$|\.tfstate|(^|/)inventory\.yml$$|(^|/)all\.yml$$|(^|/)terraform\.tfvars$$|(^|/)backend\.hcl$$|(^|/)kubeconfig$$|\.age$$)'; then \
+		echo "ERROR: Sensitive file tracked or staged!"; \
+		exit 1; \
+	else \
+		echo "OK: No sensitive files detected in git status."; \
+	fi
