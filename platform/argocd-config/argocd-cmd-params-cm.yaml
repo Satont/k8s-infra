@@ -1,0 +1,12 @@
+# Terminate TLS in Traefik (port 443) and proxy plain HTTP to argocd-server:80
+# to avoid TLS redirect loops behind Traefik + Tencent Cloud.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-cmd-params-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  server.insecure: "true"

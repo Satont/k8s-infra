@@ -1,0 +1,46 @@
+# Local environment & secrets (never commit to public repo!)
+.env
+.env.*
+!.env.example
+*.age
+*.key
+*.pem
+*kubeconfig*
+kubeconfig
+
+# OpenTofu / Terraform state & local vars
+**/.terraform/
+**/.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+!*.tfvars.json.example
+backend.hcl
+!backend.hcl.example
+
+# Generated / real Ansible inventory & secrets
+ansible/inventory.yml
+ansible/inventory.*.yml
+!ansible/inventory.example.yml
+ansible/group_vars/all.yml
+ansible/group_vars/vault.yml
+!ansible/group_vars/*.example.yml
+*.retry
+
+# SOPS decrypted leftovers
+*.decrypted.yaml
+*.decrypted.yml
+
+# OS & editor junk
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,25 @@
+# Owner tenant: namespace + Argo CD AppProject.
+# Rename namespace/project and restrict sourceRepos to your own repositories.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: owner
+  labels:
+    tenant: owner
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tenant-owner
+  namespace: argocd
+spec:
+  description: Owner applications
+  sourceRepos:
+    - "*"
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: owner
+    # Add additional namespaces here as needed (e.g. "app-*")
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

@@ -1,0 +1,24 @@
+# Copy to backend.hcl (gitignored) and uncomment the matching backend block in versions.tf.
+#
+# === Option A: GitLab Managed Terraform State (backend "http" {}) ===
+# Export TF_HTTP_USERNAME=<gitlab-user> and TF_HTTP_PASSWORD=<project-access-token>
+#
+# address        = "https://gitlab.example.com/api/v4/projects/<PROJECT_ID>/terraform/state/prod"
+# lock_address   = "https://gitlab.example.com/api/v4/projects/<PROJECT_ID>/terraform/state/prod/lock"
+# unlock_address = "https://gitlab.example.com/api/v4/projects/<PROJECT_ID>/terraform/state/prod/lock"
+# lock_method    = "POST"
+# unlock_method  = "DELETE"
+# retry_wait_min = 5
+#
+# === Option B: S3-compatible bucket (backend "s3" {}) ===
+# Export AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
+#
+# bucket                      = "my-infra-tfstate"
+# key                         = "k8s-prod/terraform.tfstate"
+# region                      = "eu-central"
+# endpoints                   = { s3 = "https://fsn1.your-objectstorage.com" }
+# skip_credentials_validation = true
+# skip_metadata_api_check     = true
+# skip_region_validation      = true
+# skip_requesting_account_id  = true
+# use_path_style              = true

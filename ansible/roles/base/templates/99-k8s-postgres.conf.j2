@@ -1,0 +1,20 @@
+# Tuned for Kubernetes + CloudNativePG (PostgreSQL 18 on local NVMe)
+net.ipv4.ip_forward = 1
+net.ipv6.conf.all.forwarding = 1
+net.bridge.bridge-nf-call-iptables = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+
+# Smooth dirty-page flushing to avoid PostgreSQL checkpoint latency spikes
+vm.swappiness = 1
+vm.dirty_background_bytes = 67108864
+vm.dirty_bytes = 268435456
+
+# Socket & conntrack headroom for high-concurrency Ingress (Traefik) & PgDog/Postgres
+net.core.somaxconn = 4096
+net.ipv4.tcp_max_syn_backlog = 4096
+net.ipv4.ip_local_port_range = 10240 65535
+net.netfilter.nf_conntrack_max = 262144
+
+# Kubernetes pod/log watchers
+fs.inotify.max_user_watches = 524288
+fs.inotify.max_user_instances = 1024

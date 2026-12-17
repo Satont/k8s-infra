@@ -1,0 +1,33 @@
+---
+# Full cluster converge OR add new nodes (`ansible-playbook site.yml --limit wk-5,control_plane[0]`).
+
+- name: "1. Base OS tuning, firewall, and optional Tailscale"
+  hosts: all
+  become: true
+  roles:
+    - base
+
+- name: "2. Initialize first control-plane node (embedded etcd)"
+  hosts: control_plane[0]
+  become: true
+  roles:
+    - k3s
+
+- name: "3. Join remaining control-plane nodes one by one (safe etcd quorum)"
+  hosts: control_plane[1:]
+  serial: 1
+  become: true
+  roles:
+    - k3s
+
+- name: "4. Join postgres and worker agent nodes"
+  hosts: postgres:workers
+  become: true
+  roles:
+    - k3s
+
+- name: "5. Bootstrap Argo CD and Platform GitOps App-of-Apps"
+  hosts: control_plane[0]
+  become: true
+  roles:
+    - argocd

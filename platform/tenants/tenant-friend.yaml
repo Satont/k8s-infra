@@ -1,0 +1,79 @@
+# Friend tenant: isolated Namespace + ResourceQuota + strict Argo CD AppProject.
+# Friend cannot view/deploy outside namespace "friend" and cannot create cluster-scoped resources.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: friend
+  labels:
+    tenant: friend
+---
+# Safety guardrail so a runaway workload in friend's namespace cannot starve shared workers.
+# Adjust limits to whatever share of the cluster you want to allocate.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: friend-quota
+  namespace: friend
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.cpu: "4"
+    limits.memory: 6Gi
+    pods: "30"
+    persistentvolumeclaims: "5"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: friend-defaults
+  namespace: friend
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 50m
+        memory: 128Mi
+      default:
+        cpu: 500m
+        memory: 512Mi
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tenant-friend
+  namespace: argocd
+spec:
+  description: Isolated namespace and apps for friend
+  # Restrict to your friend's GitHub/GitLab repositories (e.g. "https://github.com/friend-user/*")
+  sourceRepos:
+    - "https://github.com/friend-org/*"
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: friend
+  # No cluster-scoped resources (cannot create ClusterRoles, Namespaces, StorageClasses, etc.)
+  clusterResourceWhitelist: []
+  # Cannot modify their own ResourceQuota / LimitRange
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
+  # Allow standard workloads + Traefik IngressRoutes + cert-manager Certificates + CNPG Clusters inside ns "friend"
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: "*"
+    - group: apps
+      kind: "*"
+    - group: batch
+      kind: "*"
+    - group: networking.k8s.io
+      kind: "*"
+    - group: policy
+      kind: "*"
+    - group: traefik.io
+      kind: "*"
+    - group: cert-manager.io
+      kind: "*"
+    - group: postgresql.cnpg.io
+      kind: "*"

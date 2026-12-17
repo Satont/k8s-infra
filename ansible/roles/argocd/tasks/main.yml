@@ -1,0 +1,66 @@
+---
+- name: Bootstrap Argo CD on first control-plane node
+  when:
+    - argocd_bootstrap | default(true) | bool
+    - inventory_hostname == groups['control_plane'][0]
+  block:
+    - name: Create argocd namespace
+      ansible.builtin.shell: |
+        kubectl create namespace "{{ argocd_namespace }}" --dry-run=client -o yaml | kubectl apply -f -
+      changed_when: false
+
+    - name: Install pinned Argo CD release ({{ argocd_version }})
+      ansible.builtin.command: >-
+        kubectl apply --server-side -n {{ argocd_namespace }}
+        -f https://raw.githubusercontent.com/argoproj/argo-cd/{{ argocd_version }}/manifests/install.yaml
+      changed_when: false
+
+    - name: Wait for argocd-server rollout
+      ansible.builtin.command: >-
+        kubectl -n {{ argocd_namespace }} rollout status deploy/argocd-server --timeout=180s
+      changed_when: false
+
+    - name: Seed SOPS age key secret if local SOPS_AGE_KEY_FILE is set
+      when: sops_age_key_file is defined and sops_age_key_file | length > 0
+      block:
+        - name: Read local SOPS age key
+          ansible.builtin.set_fact:
+            _age_key_content: "{{ lookup('file', sops_age_key_file) }}"
+          no_log: true
+
+        - name: Apply argocd/sops-age Secret
+          ansible.builtin.shell: |
+            kubectl -n "{{ argocd_namespace }}" create secret generic sops-age \
+              --from-literal=keys.txt="$AGE_KEY" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          environment:
+            AGE_KEY: "{{ _age_key_content }}"
+          no_log: true
+          changed_when: false
+
+    - name: Apply root Platform App-of-Apps Application
+      ansible.builtin.shell: |
+        cat << 'EOF' | kubectl -n "{{ argocd_namespace }}" apply -f -
+        apiVersion: argoproj.io/v1alpha1
+        kind: Application
+        metadata:
+          name: platform-root
+          namespace: {{ argocd_namespace }}
+        spec:
+          project: default
+          source:
+            repoURL: {{ platform_git_repo_url }}
+            targetRevision: {{ platform_git_revision }}
+            path: platform/apps
+          destination:
+            server: https://kubernetes.default.svc
+            namespace: {{ argocd_namespace }}
+          syncPolicy:
+            automated:
+              prune: false
+              selfHeal: true
+            syncOptions:
+              - CreateNamespace=true
+              - ServerSideApply=true
+        EOF
+      changed_when: false

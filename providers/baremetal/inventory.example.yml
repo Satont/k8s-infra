@@ -1,0 +1,78 @@
+# Provider-agnostic inventory example for ANY Linux (Debian/Ubuntu) servers:
+# OVH, Selectel, bare-metal, home lab, or mixed providers.
+#
+# Copy to ansible/inventory.yml and run `make ansible-site`.
+# No Hetzner API or OpenTofu required!
+#
+# If your servers DO NOT share a cloud private L2 network:
+#   - set private_ip to each server's public IP (or Tailscale IP)
+#   - set k3s_private_iface to the main NIC (e.g. eth0 / ens3)
+#   - set k3s_flannel_backend: wireguard-native  (encrypts all pod-to-pod traffic automatically!)
+
+all:
+  vars:
+    ansible_user: root
+    cluster_name: "prod"
+    k3s_private_iface: eth0
+    k3s_flannel_backend: wireguard-native
+  children:
+    control_plane:
+      hosts:
+        cp-1:
+          ansible_host: 203.0.113.11
+          private_ip: 203.0.113.11
+          is_ingress: false
+          k8s_labels: { role: control_plane, node-pool: cp }
+          k8s_taints: ["node-role.kubernetes.io/control-plane:NoSchedule"]
+        cp-2:
+          ansible_host: 203.0.113.12
+          private_ip: 203.0.113.12
+          is_ingress: false
+          k8s_labels: { role: control_plane, node-pool: cp }
+          k8s_taints: ["node-role.kubernetes.io/control-plane:NoSchedule"]
+        cp-3:
+          ansible_host: 203.0.113.13
+          private_ip: 203.0.113.13
+          is_ingress: false
+          k8s_labels: { role: control_plane, node-pool: cp }
+          k8s_taints: ["node-role.kubernetes.io/control-plane:NoSchedule"]
+    postgres:
+      hosts:
+        pg-1:
+          ansible_host: 203.0.113.21
+          private_ip: 203.0.113.21
+          is_ingress: false
+          k8s_labels: { role: postgres, node-pool: postgres }
+          k8s_taints: ["dedicated=postgres:NoSchedule"]
+        pg-2:
+          ansible_host: 203.0.113.22
+          private_ip: 203.0.113.22
+          is_ingress: false
+          k8s_labels: { role: postgres, node-pool: postgres }
+          k8s_taints: ["dedicated=postgres:NoSchedule"]
+        pg-3:
+          ansible_host: 203.0.113.23
+          private_ip: 203.0.113.23
+          is_ingress: false
+          k8s_labels: { role: postgres, node-pool: postgres }
+          k8s_taints: ["dedicated=postgres:NoSchedule"]
+    workers:
+      hosts:
+        wk-1:
+          ansible_host: 203.0.113.31
+          private_ip: 203.0.113.31
+          is_ingress: true
+          k8s_labels: { role: workers, node-pool: workers, ingress: "true" }
+          k8s_taints: []
+        wk-2:
+          ansible_host: 203.0.113.32
+          private_ip: 203.0.113.32
+          is_ingress: true
+          k8s_labels: { role: workers, node-pool: workers, ingress: "true" }
+          k8s_taints: []
+        wk-3:
+          ansible_host: 203.0.113.33
+          private_ip: 203.0.113.33
+          is_ingress: true
+          k8s_labels: { role: workers, node-pool: workers, ingress: "true" }
+          k8s_taints: []

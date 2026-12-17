@@ -1,0 +1,97 @@
+# Traefik HA Ingress listening directly on host ports 80/443 on all nodes labeled `ingress=true`.
+# Designed for direct 80/443 origin traffic from Tencent Cloud EdgeOne/CDN (zero cloud LB lock-in).
+# Works identically on Hetzner, OVH, Selectel, or bare-metal.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: https://traefik.github.io/charts
+    chart: traefik
+    targetRevision: 37.1.1
+    helm:
+      releaseName: traefik
+      valuesObject:
+        deployment:
+          kind: DaemonSet
+        updateStrategy:
+          type: RollingUpdate
+          rollingUpdate:
+            maxUnavailable: 1
+        # Schedule strictly on ingress-designated nodes (workers or CP — controlled via inventory `ingress: true`)
+        nodeSelector:
+          ingress: "true"
+        # Allow running on CP nodes if you opt to set `ingress = true` on the cp pool
+        tolerations:
+          - key: node-role.kubernetes.io/control-plane
+            operator: Exists
+            effect: NoSchedule
+        # Bind directly to ports 80 and 443 on every ingress node (no cloud LoadBalancer needed)
+        service:
+          type: ClusterIP
+        ports:
+          web:
+            port: 8000
+            hostPort: 80
+            exposedPort: 80
+            # Trust X-Forwarded-* headers from private network & Tencent Cloud EdgeOne/CDN.
+            # Replace/extend trustedIPs with your exact Tencent Cloud origin CIDRs in production!
+            forwardedHeaders:
+              trustedIPs:
+                - 10.0.0.0/8
+                - 127.0.0.1/32
+              insecure: false
+          websecure:
+            port: 8443
+            hostPort: 443
+            exposedPort: 443
+            forwardedHeaders:
+              trustedIPs:
+                - 10.0.0.0/8
+                - 127.0.0.1/32
+              insecure: false
+        providers:
+          kubernetesCRD:
+            enabled: true
+            allowCrossNamespace: true
+          kubernetesIngress:
+            enabled: true
+            publishedService:
+              enabled: false
+        ingressClass:
+          enabled: true
+          isDefaultClass: true
+        # Never use built-in acme.json with multi-replica Traefik OSS — use cert-manager Secrets instead!
+        persistence:
+          enabled: false
+        additionalArguments:
+          - "--entrypoints.web.transport.lifeCycle.graceTimeOut=15s"
+          - "--entrypoints.websecure.transport.lifeCycle.graceTimeOut=15s"
+          - "--metrics.prometheus=true"
+        logs:
+          general:
+            level: INFO
+          access:
+            enabled: false
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: traefik
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

@@ -1,0 +1,44 @@
+# Managed by Ansible (roles/k3s)
+node-name: "{{ inventory_hostname }}"
+node-ip: "{{ private_ip }}"
+{% if ansible_host != private_ip %}
+node-external-ip: "{{ ansible_host }}"
+{% endif %}
+{% if k3s_is_server %}
+{% if k3s_is_init %}
+cluster-init: true
+{% else %}
+server: "https://{{ k3s_init_ip }}:6443"
+{% endif %}
+advertise-address: "{{ private_ip }}"
+tls-san:
+  - "{{ private_ip }}"
+  - "{{ ansible_host }}"
+cluster-cidr: "{{ k3s_cluster_cidr }}"
+service-cidr: "{{ k3s_service_cidr }}"
+flannel-backend: "{{ k3s_flannel_backend }}"
+flannel-iface: "{{ k3s_private_iface }}"
+disable:
+  - traefik
+  - servicelb
+write-kubeconfig-mode: "0640"
+etcd-expose-metrics: true
+{% else %}
+server: "https://{{ k3s_init_ip }}:6443"
+flannel-iface: "{{ k3s_private_iface }}"
+{% endif %}
+kubelet-arg:
+  - "kube-reserved={{ k3s_kube_reserved }}"
+  - "system-reserved={{ k3s_system_reserved }}"
+{% if k8s_labels is defined and k8s_labels | length > 0 %}
+node-label:
+{% for k, v in k8s_labels.items() %}
+  - "{{ k }}={{ v }}"
+{% endfor %}
+{% endif %}
+{% if k8s_taints is defined and k8s_taints | length > 0 %}
+node-taint:
+{% for t in k8s_taints %}
+  - "{{ t }}"
+{% endfor %}
+{% endif %}

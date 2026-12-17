@@ -1,0 +1,65 @@
+---
+# Safely drain and remove a node from Kubernetes BEFORE deleting its VM with OpenTofu.
+# Usage:
+#   make ansible-remove NODE=wk-4
+#   # then remove wk-4 from providers/hetzner/terraform.tfvars and run `make tofu-apply`
+
+- name: Drain and delete node from Kubernetes cluster
+  hosts: control_plane[0]
+  become: true
+  vars:
+    target_node: ""
+  tasks:
+    - name: Validate target_node parameter
+      ansible.builtin.assert:
+        that:
+          - target_node | length > 0
+          - target_node in groups['all']
+        fail_msg: "Pass -e target_node=<inventory_hostname> (must exist in inventory.yml)."
+
+    - name: Guard against breaking etcd quorum on control-plane
+      when: target_node in groups['control_plane']
+      ansible.builtin.assert:
+        that:
+          - (groups['control_plane'] | length) >= 3
+        fail_msg: "Refusing to remove control-plane node {{ target_node }} when fewer than 3 CP nodes exist."
+
+    - name: Check for CloudNativePG pods still running on target node
+      ansible.builtin.shell: |
+        kubectl get pods -A --field-selector "spec.nodeName={{ target_node }}" -l cnpg.io/cluster -o name
+      register: cnpg_pods
+      changed_when: false
+      failed_when: false
+
+    - name: Fail if a CNPG PostgreSQL instance is still scheduled on target node
+      ansible.builtin.assert:
+        that:
+          - cnpg_pods.stdout | trim | length == 0
+        fail_msg: >-
+          Found CloudNativePG pod(s) on {{ target_node }}: {{ cnpg_pods.stdout }}.
+          Add replacement node first, switchover if primary, and run `kubectl cnpg destroy <cluster> <id>` before draining!
+
+    - name: Cordon and drain target node (respects PodDisruptionBudgets)
+      ansible.builtin.command: >-
+        kubectl drain {{ target_node }}
+        --ignore-daemonsets
+        --delete-emptydir-data
+        --grace-period=60
+        --timeout=300s
+
+    - name: Delete node object from Kubernetes (auto-removes CP from k3s embedded etcd)
+      ansible.builtin.command: "kubectl delete node {{ target_node }}"
+
+- name: Uninstall k3s from removed node
+  hosts: "{{ target_node }}"
+  become: true
+  tasks:
+    - name: Run k3s uninstall script if present
+      ansible.builtin.shell: |
+        if [ -x /usr/local/bin/k3s-agent-uninstall.sh ]; then
+          /usr/local/bin/k3s-agent-uninstall.sh
+        elif [ -x /usr/local/bin/k3s-uninstall.sh ]; then
+          /usr/local/bin/k3s-uninstall.sh
+        fi
+      args:
+        executable: /bin/bash

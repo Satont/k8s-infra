@@ -1,0 +1,31 @@
+# Example: expose Argo CD UI over HTTPS (443) via Traefik + cert-manager.
+# Copy to ingressroute.yaml (and add to platform/argocd-config/kustomization.yaml) with your real domain.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: argocd-ui-tls
+  namespace: argocd
+spec:
+  secretName: argocd-ui-tls
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - argocd.example.com
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: argocd-ui
+  namespace: argocd
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`argocd.example.com`)
+      kind: Rule
+      services:
+        - name: argocd-server
+          port: 80
+  tls:
+    secretName: argocd-ui-tls

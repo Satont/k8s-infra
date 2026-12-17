@@ -1,0 +1,49 @@
+# Copy to ansible/group_vars/all.yml (gitignored!) and customize for your cluster.
+
+# --- Kubernetes (k3s) ---
+k3s_version: "v1.36.5+k3s1"
+k3s_token: "{{ lookup('env', 'K3S_TOKEN') }}"
+
+# Flannel backend:
+#   - "vxlan": use when nodes share a fast private L2 network (e.g. Hetzner 10.0.2.0/24)
+#   - "wireguard-native": use when nodes only have public IPs (encrypts all pod traffic automatically)
+k3s_flannel_backend: "vxlan"
+
+# Network interface for node-to-node traffic (auto-set to enp7s0 by Hetzner provider, override for bare-metal)
+k3s_private_iface: "enp7s0"
+
+# Pod / Service CIDRs (must not overlap with your private_subnet_cidr)
+k3s_cluster_cidr: "10.42.0.0/16"
+k3s_service_cidr: "10.43.0.0/16"
+
+# Reserve RAM/CPU for OS & kubelet so noisy workloads cannot OOM the node (tuned for 4-8 GB nodes)
+k3s_kube_reserved: "cpu=100m,memory=384Mi"
+k3s_system_reserved: "cpu=100m,memory=384Mi"
+
+# --- Host Firewall (isolated nftables table, never flushes k3s/containerd rules) ---
+firewall_enabled: true
+firewall_public_iface: "eth0"
+firewall_private_subnet: "10.0.2.0/24"
+
+# Allowed CIDRs for direct ports 80/443 on ingress nodes (Tencent Cloud EdgeOne/CDN origin CIDRs).
+# Keep ["0.0.0.0/0"] during initial Let's Encrypt HTTP-01 setup or if using public direct access,
+# then restrict to Tencent Cloud origin CIDRs to prevent origin bypass.
+firewall_ingress_allowed_ipv4:
+  - "0.0.0.0/0"
+
+# --- Optional: Tailscale (recommended for private kubectl :6443 & SSH) ---
+tailscale_enabled: false
+tailscale_authkey: "{{ lookup('env', 'TAILSCALE_AUTHKEY') }}"
+tailscale_extra_args: "--ssh"
+
+# --- Argo CD Bootstrap (installed once on first control-plane node) ---
+argocd_bootstrap: true
+argocd_version: "v3.5.5"
+argocd_namespace: "argocd"
+
+# Public or private Git repo URL that holds platform/ manifests (this repo!)
+platform_git_repo_url: "https://github.com/Satont/k8s-infra.git"
+platform_git_revision: "main"
+
+# Optional: path to local SOPS age private key to seed argocd/sops-age Secret
+sops_age_key_file: "{{ lookup('env', 'SOPS_AGE_KEY_FILE') }}"

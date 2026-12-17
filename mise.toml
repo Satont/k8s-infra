@@ -1,0 +1,6 @@
+[tools]
+opentofu = "1.9"
+kubectl = "1.32"
+kustomize = "5.6"
+sops = "3.9"
+age = "1.2"

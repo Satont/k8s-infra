@@ -1,0 +1,116 @@
+---
+- name: Set node hostname to inventory name
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: Install base system packages
+  ansible.builtin.apt:
+    name:
+      - curl
+      - ca-certificates
+      - gnupg
+      - jq
+      - sysstat
+      - nftables
+      - wireguard-tools
+      - open-iscsi
+      - unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Load required kernel modules
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/k8s.conf
+    mode: "0644"
+    content: |
+      overlay
+      br_netfilter
+      nf_conntrack
+
+- name: Modprobe kernel modules immediately
+  ansible.builtin.command: "modprobe {{ item }}"
+  loop:
+    - overlay
+    - br_netfilter
+    - nf_conntrack
+  changed_when: false
+
+- name: Disable swap immediately
+  ansible.builtin.command: swapoff -a
+  changed_when: false
+
+- name: Remove swap entries from /etc/fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\sswap\s.*)$'
+    replace: '# \1'
+
+- name: Remount root filesystem with noatime for NVMe longevity
+  ansible.builtin.command: mount -o remount,noatime /
+  changed_when: false
+  failed_when: false
+
+- name: Apply Kubernetes + PostgreSQL sysctl tuning
+  ansible.builtin.template:
+    src: 99-k8s-postgres.conf.j2
+    dest: /etc/sysctl.d/99-k8s-postgres.conf
+    mode: "0644"
+  notify: reload sysctl
+
+- name: Flush sysctl handlers now
+  ansible.builtin.meta: flush_handlers
+
+- name: Deploy isolated nftables k3s-guard rules
+  when: firewall_enabled | default(true) | bool
+  block:
+    - name: Write /etc/k3s-guard.nft
+      ansible.builtin.template:
+        src: k3s-guard.nft.j2
+        dest: /etc/k3s-guard.nft
+        mode: "0644"
+      notify: apply k3s-guard
+
+    - name: Install k3s-guard systemd service (does NOT enable nftables.service)
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/k3s-guard.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Isolated nftables guard for k3s cluster
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/usr/sbin/nft -f /etc/k3s-guard.nft
+          ExecReload=/usr/sbin/nft -f /etc/k3s-guard.nft
+          ExecStop=/usr/sbin/nft delete table inet k3s_guard
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: apply k3s-guard
+
+    - name: Enable k3s-guard service
+      ansible.builtin.systemd:
+        name: k3s-guard
+        enabled: true
+        daemon_reload: true
+
+- name: Optional Tailscale installation
+  when: tailscale_enabled | default(false) | bool
+  block:
+    - name: Install Tailscale
+      ansible.builtin.shell: |
+        command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - name: Connect node to Tailscale
+      ansible.builtin.command: >-
+        tailscale up --authkey={{ tailscale_authkey }} --hostname={{ cluster_name | default('k8s') }}-{{ inventory_hostname }} {{ tailscale_extra_args | default('') }}
+      when: tailscale_authkey | length > 0
+      no_log: true
+      changed_when: false

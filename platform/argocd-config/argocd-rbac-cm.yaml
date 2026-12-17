@@ -1,0 +1,27 @@
+# Multi-tenant RBAC: deny by default; each user only sees and manages their own AppProject & namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-rbac-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  # Deny everything unless explicitly granted below
+  policy.default: ""
+  scopes: "[groups]"
+  policy.csv: |
+    # Cluster owner — full admin access (platform + all tenants)
+    g, satont, role:admin
+
+    # Friend — strictly scoped to AppProject "tenant-friend" (namespace "friend")
+    p, role:tenant-friend, projects, get, tenant-friend, allow
+    p, role:tenant-friend, applications, *, tenant-friend/*, allow
+    p, role:tenant-friend, logs, get, tenant-friend/*, allow
+    p, role:tenant-friend, repositories, get, *, allow
+    # Optional: allow adding their own private Git repos in Argo CD UI:
+    # p, role:tenant-friend, repositories, create, *, allow
+    # Optional: allow exec into pods inside their own apps:
+    # p, role:tenant-friend, exec, create, tenant-friend/*, allow
+    g, friend, role:tenant-friend
