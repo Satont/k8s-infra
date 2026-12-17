@@ -24,6 +24,17 @@ disable:
   - servicelb
 write-kubeconfig-mode: "0640"
 etcd-expose-metrics: true
+{% if k3s_etcd_s3_enabled | default(false) | bool %}
+etcd-s3: true
+etcd-s3-endpoint: "{{ k3s_etcd_s3_endpoint }}"
+etcd-s3-bucket: "{{ k3s_etcd_s3_bucket }}"
+etcd-s3-region: "{{ k3s_etcd_s3_region }}"
+etcd-s3-folder: "{{ k3s_etcd_s3_folder | default(cluster_name ~ '/etcd') }}"
+etcd-s3-access-key: "{{ k3s_etcd_s3_access_key }}"
+etcd-s3-secret-key: "{{ k3s_etcd_s3_secret_key }}"
+etcd-snapshot-schedule-cron: "{{ k3s_etcd_snapshot_cron | default('0 */6 * * *') }}"
+etcd-snapshot-retention: {{ k3s_etcd_snapshot_retention | default(28) }}
+{% endif %}
 {% else %}
 server: "https://{{ k3s_init_ip }}:6443"
 {% endif %}

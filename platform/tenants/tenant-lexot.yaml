@@ -1,11 +1,15 @@
-# lexot tenant: isolated Namespace + ResourceQuota + strict Argo CD AppProject.
-# lexot cannot view/deploy outside namespace "lexot" and cannot create cluster-scoped resources.
+# lexot tenant: isolated Namespace + Pod Security Admission + ResourceQuota + strict Argo CD AppProject + Cilium NetworkPolicy.
+# lexot cannot view/deploy outside namespace "lexot", cannot escape container isolation, and cannot modify their own NetworkPolicy/Quota.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: lexot
   labels:
     tenant: lexot
+    # Prevent privileged pods, hostPath mounts, and hostNetwork escapes onto worker nodes
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
 ---
 # Safety guardrail so a runaway workload in lexot's namespace cannot starve shared workers.
 # Adjust limits to whatever share of the cluster you want to allocate.
@@ -53,12 +57,14 @@ spec:
       namespace: lexot
   # No cluster-scoped resources (cannot create ClusterRoles, Namespaces, StorageClasses, etc.)
   clusterResourceWhitelist: []
-  # Cannot modify their own ResourceQuota / LimitRange
+  # Cannot modify their own ResourceQuota, LimitRange, or NetworkPolicy
   namespaceResourceBlacklist:
     - group: ""
       kind: ResourceQuota
     - group: ""
       kind: LimitRange
+    - group: networking.k8s.io
+      kind: NetworkPolicy
   # Allow standard workloads + Traefik IngressRoutes + cert-manager Certificates + CNPG Clusters inside ns "lexot"
   namespaceResourceWhitelist:
     - group: ""
@@ -78,8 +84,9 @@ spec:
     - group: postgresql.cnpg.io
       kind: "*"
 ---
-# eBPF-enforced NetworkPolicy (Cilium): isolates namespace `lexot` from all other tenants and Argo CD,
-# while allowing Traefik ingress, CoreDNS, shared DBs in `databases`, and external internet access.
+# eBPF-enforced NetworkPolicy (Cilium): isolates namespace `lexot` from all other tenants, Argo CD,
+# cloud metadata (169.254.169.254), and Tailscale (100.64.0.0/10), while allowing Traefik ingress,
+# CoreDNS, shared DBs in `databases`, and public internet egress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -108,11 +115,14 @@ spec:
     # Same-namespace pod-to-pod traffic
     - to:
         - podSelector: {}
-    # DNS resolution (CoreDNS)
+    # DNS resolution (CoreDNS only)
     - to:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
       ports:
         - protocol: UDP
           port: 53
@@ -132,11 +142,20 @@ spec:
           port: 8123
         - protocol: TCP
           port: 9000
-    # Public internet (blocks RFC1918 private cluster CIDRs so other tenant/control-plane pods stay unreachable)
+    # Public IPv4 internet (blocks RFC1918 cluster/private CIDRs, cloud metadata 169.254.0.0/16, and Tailscale 100.64.0.0/10)
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
             except:
               - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 169.254.0.0/16
               - 172.16.0.0/12
               - 192.168.0.0/16
+    # Public IPv6 internet (blocks ULA and link-local)
+    - to:
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - fc00::/7
+              - fe80::/10

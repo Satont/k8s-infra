@@ -47,3 +47,14 @@ spec:
           resources:
             requests:
               storage: 5Gi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: main-chk
+  namespace: databases
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      clickhouse-keeper.altinity.com/chk: main-chk

@@ -1,5 +1,5 @@
 # Automatically rebalances stateless pods whenever you add new worker nodes (e.g. wk-5),
-# respecting PodDisruptionBudgets and avoiding StatefulSets / local-storage pods.
+# respecting PodDisruptionBudgets and avoiding StatefulSets / local-storage / PVC pods.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -24,10 +24,10 @@ spec:
               pluginConfig:
                 - name: DefaultEvictor
                   args:
-                    evictLocalStoragePods: false
-                    evictSystemCriticalPods: false
-                    ignorePvcPods: true
                     nodeFit: true
+                    podProtections:
+                      extraEnabled:
+                        - PodsWithPVC
                 - name: RemoveDuplicates
                 - name: LowNodeUtilization
                   args:

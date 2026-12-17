@@ -1,5 +1,6 @@
 # Cilium CNI (Day-2 GitOps management via Argo CD; Day-1 installed by ansible/roles/cilium).
-# Keep k8sServiceHost aligned with your first control-plane private IP (or HA VIP) and MTU=1400 for Hetzner Private Net.
+# Points at k3s's built-in per-node client load balancer (127.0.0.1:6444) so there is zero SPOF
+# on cp-1 and zero cloud LB / ARP-VIP dependency (works identically on Hetzner, OVH, and bare-metal).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -17,11 +18,8 @@ spec:
       releaseName: cilium
       valuesObject:
         kubeProxyReplacement: true
-        # Replace with your first control-plane private IP (or VIP)
-        k8sServiceHost: "10.0.2.11"
-        k8sServicePort: 6443
-        hostPort:
-          enabled: true
+        k8sServiceHost: "127.0.0.1"
+        k8sServicePort: 6444
         ipam:
           mode: kubernetes
         routingMode: tunnel
@@ -29,6 +27,7 @@ spec:
         MTU: 1400
         operator:
           replicas: 2
+          hostNetwork: true
           prometheus:
             enabled: true
         encryption:

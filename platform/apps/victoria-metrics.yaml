@@ -25,12 +25,12 @@ spec:
           spec:
             retentionPeriod: "14d"
             storage:
-              volumeClaimTemplate:
-                spec:
-                  storageClassName: local-path
-                  resources:
-                    requests:
-                      storage: 25Gi
+              storageClassName: local-path
+              accessModes:
+                - ReadWriteOnce
+              resources:
+                requests:
+                  storage: 25Gi
             resources:
               requests:
                 cpu: 100m
@@ -54,6 +54,14 @@ spec:
           enabled: false
         alertmanager:
           enabled: false
+        # Wire shared VictoriaLogs into Grafana via victoria-metrics-k8s-stack's native datasource provisioning
+        defaultDatasources:
+          extra:
+            - name: VictoriaLogs
+              type: victoriametrics-logs-datasource
+              access: proxy
+              url: http://victoria-logs-victoria-logs-single-server.observability.svc:9428
+              isDefault: false
         # Shared Grafana for satont (Admin) and lexot (Viewer on shared K8s folder + Editor on own folder/org)
         grafana:
           enabled: true
@@ -72,12 +80,6 @@ spec:
             enabled: true
             storageClassName: local-path
             size: 5Gi
-          additionalDataSources:
-            - name: VictoriaLogs
-              type: victoriametrics-logs-datasource
-              access: proxy
-              url: http://victoria-logs-victoria-logs-single-server.observability.svc:9428
-              isDefault: false
           resources:
             requests:
               cpu: 50m

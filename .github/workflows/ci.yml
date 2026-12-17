@@ -1,0 +1,63 @@
+name: Validate Infrastructure
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    name: OpenTofu, Ansible & Kustomize Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check no secrets or state files are committed
+        run: make check-clean
+
+      - name: Validate YAML syntax across repository
+        run: |
+          python3 -c '
+          import glob, yaml, sys
+          files = glob.glob("**/*.yaml", recursive=True) + glob.glob("**/*.yml", recursive=True)
+          for f in sorted(files):
+              with open(f) as fh:
+                  list(yaml.safe_load_all(fh))
+          print(f"Validated {len(files)} YAML files OK")
+          '
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.9.1
+
+      - name: OpenTofu fmt & validate (providers/hetzner)
+        working-directory: providers/hetzner
+        run: |
+          tofu fmt -check -recursive
+          tofu init -backend=false
+          tofu validate
+
+      - name: Install kustomize & kubeconform
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh | bash
+          sudo mv kustomize /usr/local/bin/
+          curl -fsSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar -xz -C /tmp
+          sudo mv /tmp/kubeconform /usr/local/bin/
+
+      - name: Build Kustomize overlays & validate core K8s schemas
+        run: |
+          for dir in platform/apps platform/argocd-config platform/tenants platform/cert-manager-issuers platform/databases; do
+            echo "=== Building $dir ==="
+            kustomize build "$dir" | kubeconform -strict -ignore-missing-schemas -summary
+          done
+
+      - name: Ansible syntax check
+        run: |
+          pip install --quiet ansible-core
+          cd ansible
+          ansible-galaxy collection install -r requirements.yml
+          ansible-playbook -i ../providers/baremetal/inventory.example.yml --syntax-check site.yml
+          ansible-playbook -i ../providers/baremetal/inventory.example.yml --syntax-check remove-node.yml -e target_node=wk-1
+          ansible-playbook -i ../providers/baremetal/inventory.example.yml --syntax-check upgrade-k3s.yml

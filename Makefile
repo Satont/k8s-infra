@@ -47,11 +47,18 @@ ansible-remove: ## Safely drain and remove a node before deleting its VM: make a
 ansible-upgrade-k3s: ## Rolling zero-downtime k3s upgrade (1 node at a time)
 	cd $(ANSIBLE_DIR) && ansible-playbook -i $(notdir $(INVENTORY)) upgrade-k3s.yml
 
-kubeconfig: ## Fetch k3s kubeconfig from first control-plane node into ./kubeconfig
+kubeconfig: ## Fetch k3s kubeconfig into ./kubeconfig (API_HOST defaults to 127.0.0.1 for SSH tunnel, or pass API_HOST=<tailscale-ip>)
 	@CP_IP=$$(cd $(ANSIBLE_DIR) && ansible-inventory -i $(notdir $(INVENTORY)) --list | python3 -c 'import sys,json; d=json.load(sys.stdin); h=d["control_plane"]["hosts"][0]; print(d["_meta"]["hostvars"][h]["ansible_host"])'); \
-	ssh root@$$CP_IP 'cat /etc/rancher/k3s/k3s.yaml' | sed "s/127.0.0.1/$$CP_IP/g" > kubeconfig && \
+	TARGET_HOST="$${API_HOST:-127.0.0.1}"; \
+	ssh root@$$CP_IP 'cat /etc/rancher/k3s/k3s.yaml' | sed "s/127.0.0.1/$$TARGET_HOST/g" > kubeconfig && \
 	chmod 600 kubeconfig && \
-	echo "Saved ./kubeconfig (server=https://$$CP_IP:6443). Prefer switching server IP to Tailscale IP once connected."
+	if [ "$$TARGET_HOST" = "127.0.0.1" ]; then \
+		echo "Saved ./kubeconfig (server=https://127.0.0.1:6443). Port 6443 is firewalled on public IPs — open an SSH tunnel first:"; \
+		echo "  ssh -N -L 6443:127.0.0.1:6443 root@$$CP_IP"; \
+		echo "Or re-run with your Tailscale IP: make kubeconfig API_HOST=<cp-1-tailscale-ip>"; \
+	else \
+		echo "Saved ./kubeconfig (server=https://$$TARGET_HOST:6443)."; \
+	fi
 
 check-clean: ## Guard against accidentally committing unignored secrets/state
 	@if git status --short | grep -E '(\.env$$|\.tfstate|(^|/)inventory\.yml$$|(^|/)all\.yml$$|(^|/)terraform\.tfvars$$|(^|/)backend\.hcl$$|(^|/)kubeconfig$$|\.age$$)'; then \

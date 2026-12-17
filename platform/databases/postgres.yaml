@@ -87,6 +87,27 @@ spec:
     storageClass: local-path
     size: 40Gi
 
+  # STRONGLY RECOMMENDED for production: continuous WAL archiving + daily basebackups to S3.
+  # Uncomment after creating Secret `pg-s3-backup` (see secrets.example.yaml) and add the ScheduledBackup below.
+  # backup:
+  #   retentionPolicy: "14d"
+  #   barmanObjectStore:
+  #     destinationPath: s3://my-k8s-backups/prod/postgres
+  #     endpointURL: https://storage.yandexcloud.net
+  #     s3Credentials:
+  #       accessKeyId:
+  #         name: pg-s3-backup
+  #         key: ACCESS_KEY_ID
+  #       secretAccessKey:
+  #         name: pg-s3-backup
+  #         key: ACCESS_SECRET_KEY
+  #     wal:
+  #       compression: zstd
+  #       maxParallel: 2
+  #     data:
+  #       compression: zstd
+  #       jobs: 2
+
   resources:
     requests:
       cpu: 500m
@@ -94,3 +115,15 @@ spec:
     limits:
       cpu: "3500m"
       memory: 4608Mi
+# ---
+# # Uncomment alongside spec.backup above for automated daily basebackups (03:00 UTC):
+# apiVersion: postgresql.cnpg.io/v1
+# kind: ScheduledBackup
+# metadata:
+#   name: main-pg-daily
+#   namespace: databases
+# spec:
+#   schedule: "0 0 3 * * *"
+#   backupOwnerReference: self
+#   cluster:
+#     name: main-pg

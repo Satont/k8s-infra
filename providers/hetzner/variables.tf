@@ -69,6 +69,12 @@ variable "load_balancer_type" {
   default     = "lb11"
 }
 
+variable "load_balancer_proxy_protocol" {
+  description = "Enable PROXY protocol on Hetzner LB. Only enable if you also enable ports.web/websecure.proxyProtocol.trustedIPs in platform/apps/traefik.yaml."
+  type        = bool
+  default     = false
+}
+
 variable "node_pools" {
   description = <<-EOT
     Map of node pools keyed by pool name.

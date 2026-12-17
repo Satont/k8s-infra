@@ -33,7 +33,8 @@ spec:
             effect: NoSchedule
         # Bind directly to ports 80 and 443 on every ingress node (no cloud LoadBalancer needed)
         service:
-          type: ClusterIP
+          spec:
+            type: ClusterIP
         ports:
           web:
             port: 8000
@@ -46,6 +47,9 @@ spec:
                 - 10.0.0.0/8
                 - 127.0.0.1/32
               insecure: false
+            transport:
+              lifeCycle:
+                graceTimeOut: "15s"
           websecure:
             port: 8443
             hostPort: 443
@@ -55,10 +59,15 @@ spec:
                 - 10.0.0.0/8
                 - 127.0.0.1/32
               insecure: false
+            transport:
+              lifeCycle:
+                graceTimeOut: "15s"
         providers:
           kubernetesCRD:
             enabled: true
-            allowCrossNamespace: true
+            # CRITICAL for multi-tenancy: keep false so tenants (e.g. lexot) cannot reference
+            # Services or TLS Secrets in other namespaces (argocd, observability, databases).
+            allowCrossNamespace: false
           kubernetesIngress:
             enabled: true
             publishedService:
@@ -69,15 +78,13 @@ spec:
         # Never use built-in acme.json with multi-replica Traefik OSS — use cert-manager Secrets instead!
         persistence:
           enabled: false
-        additionalArguments:
-          - "--entrypoints.web.transport.lifeCycle.graceTimeOut=15s"
-          - "--entrypoints.websecure.transport.lifeCycle.graceTimeOut=15s"
-          - "--metrics.prometheus=true"
-        logs:
-          general:
-            level: INFO
-          access:
-            enabled: false
+        metrics:
+          prometheus:
+            entryPoint: metrics
+        log:
+          level: INFO
+        accessLog:
+          enabled: false
         resources:
           requests:
             cpu: 50m

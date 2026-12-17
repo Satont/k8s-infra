@@ -172,7 +172,7 @@ resource "hcloud_load_balancer_service" "http" {
   protocol         = "tcp"
   listen_port      = 80
   destination_port = 80
-  proxyprotocol    = true
+  proxyprotocol    = var.load_balancer_proxy_protocol
 }
 
 resource "hcloud_load_balancer_service" "https" {
@@ -181,7 +181,7 @@ resource "hcloud_load_balancer_service" "https" {
   protocol         = "tcp"
   listen_port      = 443
   destination_port = 443
-  proxyprotocol    = true
+  proxyprotocol    = var.load_balancer_proxy_protocol
 }
 
 # --- Render provider-agnostic Ansible inventory.yml ---

@@ -28,10 +28,23 @@ firewall_public_iface: "eth0"
 firewall_private_subnet: "10.0.2.0/24"
 
 # Allowed CIDRs for direct ports 80/443 on ingress nodes (Tencent Cloud EdgeOne/CDN origin CIDRs).
-# Keep ["0.0.0.0/0"] during initial Let's Encrypt HTTP-01 setup or if using public direct access,
+# Keep ["0.0.0.0/0"] / ["::/0"] during initial Let's Encrypt HTTP-01 setup or if using public direct access,
 # then restrict to Tencent Cloud origin CIDRs to prevent origin bypass.
 firewall_ingress_allowed_ipv4:
   - "0.0.0.0/0"
+firewall_ingress_allowed_ipv6:
+  - "::/0"
+
+# --- Optional: Automated k3s embedded etcd snapshots to S3 (STRONGLY RECOMMENDED for production) ---
+k3s_etcd_s3_enabled: false
+k3s_etcd_s3_endpoint: "storage.yandexcloud.net"
+k3s_etcd_s3_bucket: "my-k8s-backups"
+k3s_etcd_s3_region: "ru-central1"
+k3s_etcd_s3_folder: "prod/etcd"
+k3s_etcd_s3_access_key: "{{ lookup('env', 'ETCD_S3_ACCESS_KEY') }}"
+k3s_etcd_s3_secret_key: "{{ lookup('env', 'ETCD_S3_SECRET_KEY') }}"
+k3s_etcd_snapshot_cron: "0 */6 * * *"
+k3s_etcd_snapshot_retention: 28
 
 # --- Optional: Tailscale (recommended for private kubectl :6443 & SSH) ---
 tailscale_enabled: false
@@ -46,6 +59,3 @@ argocd_namespace: "argocd"
 # Public or private Git repo URL that holds platform/ manifests (this repo!)
 platform_git_repo_url: "https://github.com/Satont/k8s-infra.git"
 platform_git_revision: "main"
-
-# Optional: path to local SOPS age private key to seed argocd/sops-age Secret
-sops_age_key_file: "{{ lookup('env', 'SOPS_AGE_KEY_FILE') }}"

@@ -1,5 +1,12 @@
 #!/usr/sbin/nft -f
 # Isolated nftables table — NEVER runs "flush ruleset" so Cilium eBPF / k3s rules stay untouched.
+# Uses explicit-allow + default-drop on the public NIC (`firewall_public_iface`) for both IPv4 and IPv6.
+#
+# NOTE on Cilium eBPF hostPort (Traefik 80/443):
+#   With kubeProxyReplacement=true, Cilium intercepts hostPort packets at the TC ingress hook
+#   BEFORE nftables `chain input`. On cloud providers (e.g. Hetzner), the Cloud Firewall filters
+#   before the VM NIC and protects 80/443. On bare-metal without an upstream firewall, enable
+#   Cilium `hostFirewall.enabled=true` + CiliumClusterwideNetworkPolicy to restrict 80/443 sources.
 table inet k3s_guard
 delete table inet k3s_guard
 
@@ -14,22 +21,30 @@ table inet k3s_guard {
     iifname "cilium*" accept
     iifname "lxc*" accept
 
+    # Stateful return traffic & ICMP/ICMPv6 (PMTUD, NDP, ping) on public interface
+    iifname "{{ firewall_public_iface }}" ct state established,related accept
+    iifname "{{ firewall_public_iface }}" ip protocol icmp accept
+    iifname "{{ firewall_public_iface }}" ip6 nexthdr icmpv6 accept
+
+    # SSH administration on public interface
+    iifname "{{ firewall_public_iface }}" tcp dport 22 accept
+
 {% if cilium_wireguard_encryption | default(false) | bool %}
     # Allow Cilium WireGuard mesh over public NIC when no cloud private L2 network exists
     iifname "{{ firewall_public_iface }}" udp dport 51871 accept
 {% endif %}
 
-    # Block internal Kubernetes / etcd / Cilium health & tunnel / Postgres ports on the public interface
-    iifname "{{ firewall_public_iface }}" tcp dport { 2379, 2380, 4240, 5432, 6443, 6444, 10250, 10256, 5001 } drop
-    iifname "{{ firewall_public_iface }}" udp dport { 8472 } drop
-
 {% if is_ingress | default(false) | bool %}
     # Direct 80/443 ingress (e.g. Tencent Cloud EdgeOne/CDN -> Traefik)
+{% if firewall_ingress_allowed_ipv4 | default([]) | length > 0 %}
     iifname "{{ firewall_public_iface }}" ip saddr { {{ firewall_ingress_allowed_ipv4 | join(', ') }} } tcp dport { 80, 443 } accept
-    iifname "{{ firewall_public_iface }}" tcp dport { 80, 443 } drop
-{% else %}
-    # Non-ingress nodes (CP without ingress, Postgres) reject public 80/443
-    iifname "{{ firewall_public_iface }}" tcp dport { 80, 443 } drop
 {% endif %}
+{% if firewall_ingress_allowed_ipv6 | default([]) | length > 0 %}
+    iifname "{{ firewall_public_iface }}" ip6 saddr { {{ firewall_ingress_allowed_ipv6 | join(', ') }} } tcp dport { 80, 443 } accept
+{% endif %}
+{% endif %}
+
+    # Default drop everything else arriving on the public interface (blocks 6443, etcd, kubelet, VXLAN, DBs, etc.)
+    iifname "{{ firewall_public_iface }}" drop
   }
 }

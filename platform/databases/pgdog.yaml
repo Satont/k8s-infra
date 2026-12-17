@@ -1,5 +1,5 @@
 # Shared 3x PgDog connection pooler & router in namespace `databases`, scheduled on worker nodes
-# (keeps postgres nodes clean and lets apps hit a local PgDog pod via trafficDistribution: PreferClose).
+# (keeps postgres nodes clean and lets apps hit a local PgDog pod via trafficDistribution: PreferSameNode).
 # Prerequisites: create Secret `pgdog-users` containing `users.toml` (see secrets.example.yaml).
 apiVersion: v1
 kind: ConfigMap
@@ -57,7 +57,9 @@ metadata:
   labels:
     app.kubernetes.io/name: pgdog
 spec:
-  trafficDistribution: PreferClose
+  # GA in Kubernetes 1.35+: routes app connections to a PgDog pod on the same node when healthy,
+  # without requiring cloud zone labels (PreferClose was deprecated & required topology.kubernetes.io/zone).
+  trafficDistribution: PreferSameNode
   selector:
     app.kubernetes.io/name: pgdog
   ports:

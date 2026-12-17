@@ -3,9 +3,12 @@
 # Usage:
 #   make ansible-remove NODE=wk-4
 #   # then remove wk-4 from providers/hetzner/terraform.tfvars and run `make tofu-apply`
+#
+# Override control-plane kubectl host if cp-1 is down:
+#   ansible-playbook -i inventory.yml remove-node.yml -e target_node=cp-1 -e kubectl_host=cp-2
 
 - name: Drain and delete node from Kubernetes cluster
-  hosts: control_plane[0]
+  hosts: "{{ kubectl_host | default(groups['control_plane'][0]) }}"
   become: true
   vars:
     target_node: ""
@@ -15,7 +18,10 @@
         that:
           - target_node | length > 0
           - target_node in groups['all']
-        fail_msg: "Pass -e target_node=<inventory_hostname> (must exist in inventory.yml)."
+          - target_node != inventory_hostname
+        fail_msg: >-
+          Pass -e target_node=<inventory_hostname> (must exist in inventory.yml and differ from kubectl_host;
+          to remove cp-1 pass -e kubectl_host=cp-2).
 
     - name: Guard against breaking etcd quorum on control-plane
       when: target_node in groups['control_plane']
@@ -38,6 +44,26 @@
         fail_msg: >-
           Found CloudNativePG pod(s) on {{ target_node }}: {{ cnpg_pods.stdout }}.
           Add replacement node first, switchover if primary, and run `kubectl cnpg destroy <cluster> <id>` before draining!
+
+    - name: Check for any pods holding local-path PVCs (ClickHouse, Keeper, VictoriaMetrics, VictoriaLogs, Grafana, etc.)
+      ansible.builtin.shell: |
+        kubectl get pods -A --field-selector "spec.nodeName={{ target_node }}" -o json \
+          | jq -r '.items[] | select(.spec.volumes[]?.persistentVolumeClaim != null) | "\(.metadata.namespace)/\(.metadata.name)"' \
+          | sort -u
+      register: pvc_pods
+      changed_when: false
+      failed_when: false
+
+    - name: Fail if any stateful pod with a local-path PVC is still scheduled on target node
+      ansible.builtin.assert:
+        that:
+          - pvc_pods.stdout | trim | length == 0
+        fail_msg: >-
+          Found pod(s) with PersistentVolumeClaims on {{ target_node }}:
+          {{ pvc_pods.stdout_lines | join(', ') }}.
+          Because local-path PVCs are pinned to node disk, migrate/recreate their PVCs on another node first
+          (or pass -e allow_pvc_node_removal=true ONLY if you intentionally want to discard those local PVCs).
+      when: not (allow_pvc_node_removal | default(false) | bool)
 
     - name: Cordon and drain target node (respects PodDisruptionBudgets)
       ansible.builtin.command: >-

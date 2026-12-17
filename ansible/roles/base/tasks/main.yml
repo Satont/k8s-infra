@@ -46,6 +46,12 @@
     regexp: '^([^#].*\sswap\s.*)$'
     replace: '# \1'
 
+- name: Ensure noatime is persisted on root mount in /etc/fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#\s]+\s+/\s+\S+\s+(?!.*\bnoatime\b)\S+)(.*)$'
+    replace: '\1,noatime\2'
+
 - name: Remount root filesystem with noatime for NVMe longevity
   ansible.builtin.command: mount -o remount,noatime /
   changed_when: false

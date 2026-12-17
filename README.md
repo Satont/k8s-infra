@@ -14,13 +14,13 @@ k8s-infra/
 │   ├── roles/
 │   │   ├── base/               # sysctl под Postgres/K8s, noatime, изолированный nftables guard, опц. Tailscale
 │   │   ├── k3s/                # HA k3s (1/3/5 CP + любые пулы postgres/workers; flannel/kube-proxy отключены)
-│   │   ├── cilium/             # Day-1 бутстрап Cilium eBPF CNI + Hubble (через Helm)
-│   │   └── argocd/             # установка Argo CD, SOPS age-ключ, root App-of-Apps
+│   │   ├── cilium/             # Day-1 бутстрап Cilium eBPF CNI + Hubble (через k3s 127.0.0.1:6444 без SPOF)
+│   │   └── argocd/             # установка Argo CD и root App-of-Apps
 │   ├── site.yml                # первичная установка или добавление новых нод (--limit)
-│   ├── remove-node.yml         # безопасный drain + защита от потери etcd/CNPG + удаление ноды
-│   └── upgrade-k3s.yml         # rolling-обновление k3s по 1 ноде без даунтайма
+│   ├── remove-node.yml         # безопасный drain + защита от потери etcd/CNPG/local-path PVC + удаление ноды
+│   └── upgrade-k3s.yml         # rolling-обновление k3s по 1 ноде без даунтайма (делегирует kubectl на другую CP-ноду)
 └── platform/                   # Слой 3 (100% чистый K8s + Helm-чарты через Argo CD)
-    ├── apps/                   # App-of-Apps (8 официальных Helm-чартов + конфиги)
+    ├── apps/                   # App-of-Apps (9 официальных Helm-чартов + конфиги)
     ├── argocd-config/          # локальные аккаунты и строгий multi-tenant RBAC
     ├── tenants/                # изолированные Namespace + AppProject + ResourceQuota (satont + lexot)
     ├── databases/              # общие HA БД: 3× CNPG Postgres + 3× PgDog + 2× ClickHouse + 3× Keeper
@@ -88,7 +88,12 @@ set -a && source .env && set +a
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Если S3 state | Ключи S3-бакета под `terraform.tfstate` (Yandex / Hetzner / R2 / AWS) |
 | `TF_VAR_state_encryption_passphrase` | Опционально | Пароль (`>= 16` символов) для client-side шифрования state в OpenTofu |
 | `TAILSCALE_AUTHKEY` | Опционально | Auth key Tailscale (если `tailscale_enabled: true` в `all.yml`) |
-| `SOPS_AGE_KEY_FILE` | Опционально | Путь к локальному приватному age-ключу для сидирования `argocd/sops-age` |
+| `ETCD_S3_ACCESS_KEY` / `ETCD_S3_SECRET_KEY` | Если `k3s_etcd_s3_enabled: true` | S3-ключи для авто-бэкапов embedded `etcd` в k3s |
+
+> **Форк репозитория:** если форкаешь `k8s-infra` под свой GitHub/GitLab URL, обнови `repoURL` в `platform/apps/*.yaml` и `platform_git_repo_url` в `ansible/group_vars/all.yml`:
+> ```bash
+> sed -i 's|https://github.com/Satont/k8s-infra.git|https://github.com/<you>/k8s-infra.git|g' platform/apps/*.yaml
+> ```
 
 ---
 
@@ -135,7 +140,9 @@ cp ansible/group_vars/all.example.yml ansible/group_vars/all.yml
 make ansible-deps
 make ansible-ping
 make ansible-site
-make kubeconfig
+make kubeconfig      # или: make kubeconfig API_HOST=<cp-1-tailscale-ip>
+# Порт 6443 закрыт на публичных IP — при локальном kubeconfig открой SSH-туннель в другом терминале:
+#   ssh -N -L 6443:127.0.0.1:6443 root@<cp-1-public-ip>
 export KUBECONFIG=$PWD/kubeconfig
 kubectl get nodes -o wide
 ```
@@ -176,7 +183,8 @@ kubectl get nodes -o wide
 - Логинится под своим логином/паролем в общий Argo CD UI.
 - Видит **только** свой проект `tenant-lexot` и свои приложения в namespace `lexot`.
 - **Не видит** платформу, чужие приложения, чужие секреты и логи.
-- **Не может** создавать cluster-scoped ресурсы (`ClusterRole`, `Namespace`, `StorageClass`) и менять свою `ResourceQuota` / `LimitRange`.
+- **Не может** создавать cluster-scoped ресурсы (`ClusterRole`, `Namespace`, `StorageClass`), менять свою `ResourceQuota` / `LimitRange` / `NetworkPolicy` или запускать `privileged`/`hostPath`/`hostNetwork` поды (на namespace включён `pod-security.kubernetes.io/enforce: baseline`, а в Traefik отключён `allowCrossNamespace`).
+- **Не может** стучаться к cloud metadata (`169.254.169.254`), Tailscale (`100.64.0.0/10`) и другим namespace (Cilium eBPF `NetworkPolicy`).
 - **Может** полноценно деплоить свои `Deployment`/`StatefulSet`, `Traefik IngressRoute`, `cert-manager Certificate` и даже собственный `CNPG Cluster` внутри namespace `lexot`.
 
 ### Как выдать пароли после бутстрапа (пароли НЕ хранятся в git)
@@ -202,14 +210,16 @@ kubectl get nodes -o wide
 ## Общие HA Базы данных (`namespace: databases`)
 
 Слой [`platform/databases/`](platform/databases/) разворачивает один отказоустойчивый пул БД на весь кластер:
-- **3× CloudNativePG PostgreSQL 18.1 (`main-pg`)** — SYNC `ANY 1` (RPO=0) на выделенных `role=postgres` нодах, локальный NVMe + декларативные роли и базы (`owner`, `lexot`).
-- **3× PgDog (`pgdog.databases.svc:6432`)** — общий пулер на воркерах (`trafficDistribution: PreferClose`), отдельные лимиты `pool_size` на каждую БД и опциональный Read/Write split.
-- **2× ClickHouse Active-Active (`main-ch`) + 3× ClickHouse Keeper (`main-chk`)** — 0 секунд простоя при падении любой ноды, настроен `default_replica_path` (можно писать просто `ENGINE = ReplicatedMergeTree()`).
+- **3× CloudNativePG PostgreSQL 18.1 (`main-pg`)** — SYNC `ANY 1` (RPO=0) на выделенных `role=postgres` нодах, локальный NVMe + декларативные роли и базы (`owner`, `lexot`) + готовый блок `barmanObjectStore` / `ScheduledBackup` в S3.
+- **3× PgDog (`pgdog.databases.svc:6432`)** — общий пулер на воркерах (`trafficDistribution: PreferSameNode`), отдельные лимиты `pool_size` на каждую БД и опциональный Read/Write split.
+- **2× ClickHouse Active-Active (`main-ch`) + 3× ClickHouse Keeper (`main-chk`)** — 0 секунд простоя при падении любой ноды, нативная привязка `zookeeper.keeper.name: main-chk`, PDB на оба кластера, встроенный `default` user закрыт на `127.0.0.1`/`::1`.
 
 ### Первичная заливка секретов БД (до синхронизации `databases`)
 ```bash
 # Скопируй platform/databases/secrets.example.yaml, подставь реальные пароли (и SHA-256 для ClickHouse)
-# и примени напрямую в кластер (файл НЕ коммить в публичный GitHub!):
+# и примени напрямую в кластер (либо зашифруй локально через SOPS + age и применяй `sops -d ... | kubectl apply -f -`).
+# Примечание: в базовой установке Argo CD плагин KSOPS не подключён — если хочешь хранить секреты в Git
+# и расшифровывать их автоматически внутри кластера, добавь External Secrets Operator или KSOPS в argocd-repo-server.
 kubectl create namespace databases --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f /path/to/local/databases-secrets.yaml
 ```

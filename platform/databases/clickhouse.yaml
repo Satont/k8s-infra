@@ -11,13 +11,10 @@ metadata:
 spec:
   configuration:
     zookeeper:
-      nodes:
-        - host: chk-main-chk-main-chk-0-0.databases.svc.cluster.local
-          port: 2181
-        - host: chk-main-chk-main-chk-0-1.databases.svc.cluster.local
-          port: 2181
-        - host: chk-main-chk-main-chk-0-2.databases.svc.cluster.local
-          port: 2181
+      # Native Altinity operator reference to ClickHouseKeeperInstallation `main-chk`
+      keeper:
+        name: main-chk
+        serviceType: replicas
     clusters:
       - name: main
         layout:
@@ -37,6 +34,11 @@ spec:
       lexot_profile/max_memory_usage: 1073741824
       lexot_profile/max_execution_time: 30
     users:
+      # CRITICAL for multi-tenancy: lock down built-in passwordless `default` user to pod loopback only
+      # so local probes / operator health checks work while remote cluster pods cannot log in as `default`.
+      default/networks/ip:
+        - "127.0.0.1"
+        - "::1"
       owner/password_sha256_hex:
         valueFrom:
           secretKeyRef:
@@ -44,6 +46,7 @@ spec:
             key: owner_password_sha256
       owner/profile: owner_profile
       owner/networks/ip:
+        - "0.0.0.0/0"
         - "::/0"
       owner/access_management: 1
       lexot/password_sha256_hex:
@@ -53,6 +56,7 @@ spec:
             key: lexot_password_sha256
       lexot/profile: lexot_profile
       lexot/networks/ip:
+        - "0.0.0.0/0"
         - "::/0"
       lexot/allow_databases/database:
         - lexot
@@ -73,7 +77,7 @@ spec:
                   topologyKey: kubernetes.io/hostname
           containers:
             - name: clickhouse
-              image: clickhouse/clickhouse-server:26.7-alpine
+              image: clickhouse/clickhouse-server:26.3-alpine
               resources:
                 requests:
                   cpu: 100m
@@ -90,3 +94,14 @@ spec:
           resources:
             requests:
               storage: 40Gi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: main-ch
+  namespace: databases
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      clickhouse.altinity.com/chi: main-ch
