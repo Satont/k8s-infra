@@ -4,7 +4,7 @@ all:
     ansible_user: root
     cluster_name: "${cluster_name}"
     k3s_private_iface: enp7s0
-    k3s_flannel_backend: vxlan
+    cilium_wireguard_encryption: false
   children:
     control_plane:
       hosts:

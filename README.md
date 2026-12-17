@@ -1,6 +1,6 @@
 # k8s-infra
 
-Универсальный, независимый от облачного провайдера и количества серверов шаблон HA-кластера Kubernetes (**Debian + k3s + CloudNativePG + Traefik + cert-manager + Multi-Tenant Argo CD**).
+Универсальный, независимый от облачного провайдера и количества серверов шаблон HA-кластера Kubernetes (**Debian + k3s + Cilium eBPF + CloudNativePG + HA ClickHouse + Traefik + cert-manager + Multi-Tenant Argo CD + VictoriaMetrics/Logs**).
 
 Репозиторий разделён на **3 независимых слоя**, чтобы не было жёсткой привязки к Hetzner и можно было в любой момент переехать на OVH / Selectel / bare-metal или менять число нод без переписывания конфигурации:
 
@@ -13,7 +13,8 @@ k8s-infra/
 │   ├── group_vars/all.example.yml
 │   ├── roles/
 │   │   ├── base/               # sysctl под Postgres/K8s, noatime, изолированный nftables guard, опц. Tailscale
-│   │   ├── k3s/                # HA k3s (1/3/5 CP + любые пулы postgres/workers), vxlan или wireguard-native
+│   │   ├── k3s/                # HA k3s (1/3/5 CP + любые пулы postgres/workers; flannel/kube-proxy отключены)
+│   │   ├── cilium/             # Day-1 бутстрап Cilium eBPF CNI + Hubble (через Helm)
 │   │   └── argocd/             # установка Argo CD, SOPS age-ключ, root App-of-Apps
 │   ├── site.yml                # первичная установка или добавление новых нод (--limit)
 │   ├── remove-node.yml         # безопасный drain + защита от потери etcd/CNPG + удаление ноды
@@ -53,7 +54,7 @@ Internet ──▶ Tencent Cloud EdgeOne / CDN
 - **Traefik** крутится как `DaemonSet` **только на нодах с `ingress: true`** (по умолчанию — воркеры; при желании можно перенести на `control_plane`, просто переставив `ingress = true` в `tfvars` — toleration уже добавлен).
 - **Нет проблемы `acme.json` на нескольких Traefik:** TLS-сертификаты выпускает `cert-manager` и кладёт в Kubernetes `Secret`, откуда их читают все реплики Traefik.
 - **Опционально:** если когда-нибудь понадобится Hetzner Load Balancer (`LB11`), в `providers/hetzner/terraform.tfvars` достаточно включить `create_load_balancer = true`.
-- **Если переезжаешь на хостера без Private Network:** в `inventory.yml` выставляешь `k3s_flannel_backend: wireguard-native` — k3s сам шифрует весь меж-нодовый трафик поверх публичных IP.
+- **Если переезжаешь на хостера без Private Network:** в `inventory.yml` выставляешь `cilium_wireguard_encryption: true` — **Cilium** сам прозрачно шифрует весь меж-нодовый трафик через WireGuard (`51871/udp`).
 
 ---
 
@@ -122,7 +123,7 @@ set -a && source .env && set +a
 
 ```bash
 cp providers/baremetal/inventory.example.yml ansible/inventory.yml
-# пропиши реальные IP, роли и (если нет приватной сети) k3s_flannel_backend: wireguard-native
+# пропиши реальные IP, роли и (если нет приватной сети) cilium_wireguard_encryption: true
 ```
 
 ### Общий шаг для обоих вариантов: запуск Ansible
@@ -145,6 +146,7 @@ kubectl get nodes -o wide
 
 | Компонент | Официальный Helm-чарт | Версия | Назначение |
 | --- | --- | --- | --- |
+| **Cilium CNI** | `cilium/cilium` | `1.20.6` | eBPF-сеть, замена `kube-proxy`, WireGuard, `NetworkPolicy`, **Hubble UI** |
 | **CloudNativePG** | `cloudnative-pg/cloudnative-pg` | `0.30.0` | Оператор HA PostgreSQL 18.1 |
 | **Altinity ClickHouse** | `altinity/altinity-clickhouse-operator` | `0.28.0` | Оператор HA ClickHouse + Keeper |
 | **Traefik** | `traefik/traefik` | `43.3.1` | Ingress `DaemonSet` на `hostPort: 80/443` |
@@ -227,6 +229,11 @@ kubectl apply -f /path/to/local/databases-secrets.yaml
 - Пароль встроенного `admin` Grafana берётся из секрета чарта:
   ```bash
   kubectl -n observability get secret vm-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
+  ```
+- **Hubble UI (живая карта трафика Cilium):**
+  ```bash
+  kubectl -n kube-system port-forward svc/hubble-ui 12000:80
+  # открыть http://localhost:12000
   ```
 - В Grafana создай пользователей `satont` (`Admin`) и `lexot` (`Viewer` на общую папку Kubernetes + `Editor` на свою папку `lexot`; при необходимости жёсткой изоляции логов вынеси `lexot` во вторую Organization с заголовком `AccountID` в VictoriaLogs datasource).
 

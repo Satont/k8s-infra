@@ -1,5 +1,5 @@
 ---
-# Full cluster converge OR add new nodes (`ansible-playbook site.yml --limit wk-5,control_plane[0]`).
+# Full cluster converge OR add new nodes (`make ansible-add NODE=wk-5`).
 
 - name: "1. Base OS tuning, firewall, and optional Tailscale"
   hosts: all
@@ -7,7 +7,7 @@
   roles:
     - base
 
-- name: "2. Initialize first control-plane node (embedded etcd)"
+- name: "2. Initialize first control-plane node (embedded etcd, flannel=none)"
   hosts: control_plane[0]
   become: true
   roles:
@@ -26,7 +26,13 @@
   roles:
     - k3s
 
-- name: "5. Bootstrap Argo CD and Platform GitOps App-of-Apps"
+- name: "5. Bootstrap Cilium CNI (eBPF, kube-proxy replacement, Hubble)"
+  hosts: control_plane[0]
+  become: true
+  roles:
+    - cilium
+
+- name: "6. Bootstrap Argo CD and Platform GitOps App-of-Apps"
   hosts: control_plane[0]
   become: true
   roles:

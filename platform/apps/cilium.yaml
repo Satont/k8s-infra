@@ -1,0 +1,69 @@
+# Cilium CNI (Day-2 GitOps management via Argo CD; Day-1 installed by ansible/roles/cilium).
+# Keep k8sServiceHost aligned with your first control-plane private IP (or HA VIP) and MTU=1400 for Hetzner Private Net.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cilium
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  project: default
+  source:
+    repoURL: https://helm.cilium.io/
+    chart: cilium
+    targetRevision: 1.20.6
+    helm:
+      releaseName: cilium
+      valuesObject:
+        kubeProxyReplacement: true
+        # Replace with your first control-plane private IP (or VIP)
+        k8sServiceHost: "10.0.2.11"
+        k8sServicePort: 6443
+        hostPort:
+          enabled: true
+        ipam:
+          mode: kubernetes
+        routingMode: tunnel
+        tunnelProtocol: vxlan
+        MTU: 1400
+        operator:
+          replicas: 2
+          prometheus:
+            enabled: true
+        encryption:
+          # Set true when nodes do not share a trusted private L2 network
+          enabled: false
+          type: wireguard
+        prometheus:
+          enabled: true
+        hubble:
+          enabled: true
+          metrics:
+            enabled:
+              - dns
+              - drop
+              - tcp
+              - flow
+              - icmp
+              - http
+          relay:
+            enabled: true
+          ui:
+            enabled: true
+        resources:
+          requests:
+            cpu: 50m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 768Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

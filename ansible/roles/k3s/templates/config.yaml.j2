@@ -1,4 +1,4 @@
-# Managed by Ansible (roles/k3s)
+# Managed by Ansible (roles/k3s) — networking delegated to Cilium (eBPF + kube-proxy replacement)
 node-name: "{{ inventory_hostname }}"
 node-ip: "{{ private_ip }}"
 {% if ansible_host != private_ip %}
@@ -16,8 +16,9 @@ tls-san:
   - "{{ ansible_host }}"
 cluster-cidr: "{{ k3s_cluster_cidr }}"
 service-cidr: "{{ k3s_service_cidr }}"
-flannel-backend: "{{ k3s_flannel_backend }}"
-flannel-iface: "{{ k3s_private_iface }}"
+flannel-backend: "none"
+disable-network-policy: true
+disable-kube-proxy: true
 disable:
   - traefik
   - servicelb
@@ -25,7 +26,6 @@ write-kubeconfig-mode: "0640"
 etcd-expose-metrics: true
 {% else %}
 server: "https://{{ k3s_init_ip }}:6443"
-flannel-iface: "{{ k3s_private_iface }}"
 {% endif %}
 kubelet-arg:
   - "kube-reserved={{ k3s_kube_reserved }}"

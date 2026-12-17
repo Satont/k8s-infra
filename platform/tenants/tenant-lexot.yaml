@@ -77,3 +77,66 @@ spec:
       kind: "*"
     - group: postgresql.cnpg.io
       kind: "*"
+---
+# eBPF-enforced NetworkPolicy (Cilium): isolates namespace `lexot` from all other tenants and Argo CD,
+# while allowing Traefik ingress, CoreDNS, shared DBs in `databases`, and external internet access.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lexot-isolation
+  namespace: lexot
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Same-namespace pod-to-pod traffic
+    - from:
+        - podSelector: {}
+    # Ingress traffic from Traefik
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+    # Metrics scraping from Observability (VMAgent)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+  egress:
+    # Same-namespace pod-to-pod traffic
+    - to:
+        - podSelector: {}
+    # DNS resolution (CoreDNS)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Shared Postgres (PgDog + direct CNPG) and ClickHouse in namespace `databases`
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: databases
+      ports:
+        - protocol: TCP
+          port: 6432
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8123
+        - protocol: TCP
+          port: 9000
+    # Public internet (blocks RFC1918 private cluster CIDRs so other tenant/control-plane pods stay unreachable)
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16

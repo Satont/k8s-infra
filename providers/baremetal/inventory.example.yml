@@ -7,14 +7,14 @@
 # If your servers DO NOT share a cloud private L2 network:
 #   - set private_ip to each server's public IP (or Tailscale IP)
 #   - set k3s_private_iface to the main NIC (e.g. eth0 / ens3)
-#   - set k3s_flannel_backend: wireguard-native  (encrypts all pod-to-pod traffic automatically!)
+#   - set cilium_wireguard_encryption: true  (encrypts all pod-to-pod traffic via Cilium WireGuard!)
 
 all:
   vars:
     ansible_user: root
     cluster_name: "prod"
     k3s_private_iface: eth0
-    k3s_flannel_backend: wireguard-native
+    cilium_wireguard_encryption: true
   children:
     control_plane:
       hosts:

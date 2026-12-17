@@ -1,5 +1,5 @@
 #!/usr/sbin/nft -f
-# Isolated nftables table — NEVER runs "flush ruleset" so k3s/flannel/iptables rules stay untouched.
+# Isolated nftables table — NEVER runs "flush ruleset" so Cilium eBPF / k3s rules stay untouched.
 table inet k3s_guard
 delete table inet k3s_guard
 
@@ -7,15 +7,20 @@ table inet k3s_guard {
   chain input {
     type filter hook input priority -10; policy accept;
 
-    # Always trust loopback, private cluster NIC, Tailscale, and Flannel/CNI interfaces
+    # Always trust loopback, private cluster NIC, Tailscale, and Cilium interfaces
     iifname "lo" accept
     iifname "{{ k3s_private_iface }}" accept
     iifname "tailscale0" accept
-    iifname "flannel*" accept
-    iifname "cni0" accept
+    iifname "cilium*" accept
+    iifname "lxc*" accept
 
-    # Block internal Kubernetes / etcd / Postgres ports on the public interface
-    iifname "{{ firewall_public_iface }}" tcp dport { 2379, 2380, 5432, 6443, 6444, 10250, 10256, 5001 } drop
+{% if cilium_wireguard_encryption | default(false) | bool %}
+    # Allow Cilium WireGuard mesh over public NIC when no cloud private L2 network exists
+    iifname "{{ firewall_public_iface }}" udp dport 51871 accept
+{% endif %}
+
+    # Block internal Kubernetes / etcd / Cilium health & tunnel / Postgres ports on the public interface
+    iifname "{{ firewall_public_iface }}" tcp dport { 2379, 2380, 4240, 5432, 6443, 6444, 10250, 10256, 5001 } drop
     iifname "{{ firewall_public_iface }}" udp dport { 8472 } drop
 
 {% if is_ingress | default(false) | bool %}

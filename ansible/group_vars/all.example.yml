@@ -1,13 +1,15 @@
 # Copy to ansible/group_vars/all.yml (gitignored!) and customize for your cluster.
 
-# --- Kubernetes (k3s) ---
+# --- Kubernetes (k3s) + Cilium CNI (eBPF) ---
 k3s_version: "v1.36.5+k3s1"
 k3s_token: "{{ lookup('env', 'K3S_TOKEN') }}"
 
-# Flannel backend:
-#   - "vxlan": use when nodes share a fast private L2 network (e.g. Hetzner 10.0.2.0/24)
-#   - "wireguard-native": use when nodes only have public IPs (encrypts all pod traffic automatically)
-k3s_flannel_backend: "vxlan"
+# Cilium CNI (replaces Flannel & kube-proxy with eBPF + Hubble UI)
+cilium_version: "1.20.6"
+# Safe for Hetzner Private Network (MTU 1450) minus VXLAN/WireGuard overhead
+cilium_mtu: 1400
+# Set true when nodes only have public IPs (no cloud Private Network) to encrypt all pod traffic via WireGuard
+cilium_wireguard_encryption: false
 
 # Network interface for node-to-node traffic (auto-set to enp7s0 by Hetzner provider, override for bare-metal)
 k3s_private_iface: "enp7s0"

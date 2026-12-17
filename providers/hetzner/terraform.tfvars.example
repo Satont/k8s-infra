@@ -22,10 +22,11 @@ create_load_balancer = false
 
 node_pools = {
   # 3x HA Control Plane (embedded etcd quorum).
+  # Note: cx33 (8 GB) gives comfortable headroom for etcd + Cilium eBPF + Hubble; cx23 (4 GB) is the tight minimum.
   # Tip: set ingress = true here if you want Traefik on CP nodes instead of workers.
   cp = {
     ansible_group   = "control_plane"
-    server_type     = "cx23"
+    server_type     = "cx33"
     placement_group = true
     ingress         = false
     k8s_taints      = ["node-role.kubernetes.io/control-plane:NoSchedule"]
