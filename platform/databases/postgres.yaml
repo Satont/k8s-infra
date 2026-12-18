@@ -116,7 +116,7 @@ spec:
       cpu: 500m
       memory: 2Gi
     limits:
-      cpu: "2500m"
+      cpu: "3500m"
       memory: 3584Mi
 ---
 # Automated weekly full basebackup (Sunday 03:00 UTC) + continuous WAL archiving (PITR):

@@ -48,7 +48,7 @@ spec:
                 cpu: 50m
                 memory: 128Mi
               limits:
-                cpu: 500m
+                cpu: 1500m
                 memory: 512Mi
         vmalert:
           enabled: false
@@ -89,8 +89,8 @@ spec:
               cpu: 50m
               memory: 128Mi
             limits:
-              cpu: 500m
-              memory: 512Mi
+              cpu: 1000m
+              memory: 1Gi
         prometheus-node-exporter:
           enabled: true
           resources:
@@ -98,7 +98,7 @@ spec:
               cpu: 10m
               memory: 32Mi
             limits:
-              cpu: 100m
+              cpu: 500m
               memory: 128Mi
         kube-state-metrics:
           enabled: true
@@ -107,7 +107,7 @@ spec:
               cpu: 10m
               memory: 32Mi
             limits:
-              cpu: 100m
+              cpu: 300m
               memory: 128Mi
   destination:
     server: https://kubernetes.default.svc
