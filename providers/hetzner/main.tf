@@ -189,14 +189,20 @@ resource "hcloud_load_balancer_service" "https" {
 }
 
 # --- Optional NAT Gateway route for private-only pools (db/workers without public IP) ---
-# Routes outbound 0.0.0.0/0 from the Hetzner Private Network via the first control-plane node.
-# Ansible enables nftables MASQUERADE on that node and configures `default via 10.0.0.1` on private nodes.
+# Bootstraps outbound 0.0.0.0/0 from the Hetzner Private Network via the first control-plane node.
+# Ansible enables nftables MASQUERADE on all control-plane nodes (`cp-1..3`) and configures
+# `default via 10.0.0.1` on private nodes; the in-cluster `hcloud-nat-failover` controller
+# dynamically switches `gateway` to the active control-plane Lease leader on failure.
 resource "hcloud_network_route" "nat_gateway" {
   count       = var.enable_nat_gateway ? 1 : 0
   network_id  = hcloud_network.cluster.id
   destination = "0.0.0.0/0"
   gateway     = local.nat_gateway_ip
   depends_on  = [hcloud_network_subnet.cluster, hcloud_server.node]
+
+  lifecycle {
+    ignore_changes = [gateway]
+  }
 }
 
 # --- Render provider-agnostic Ansible inventory.yml ---

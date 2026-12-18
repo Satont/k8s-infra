@@ -52,7 +52,7 @@ table inet k3s_guard {
 }
 
 {% if is_nat_gateway | default(false) | bool %}
-# Isolated NAT masquerade table for private-only cluster nodes (db/workers without public IPs)
+# Isolated NAT masquerade table on all NAT-capable control-plane nodes for HA egress failover
 table ip k3s_nat
 delete table ip k3s_nat
 

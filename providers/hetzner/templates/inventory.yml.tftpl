@@ -15,7 +15,7 @@ all:
           ansible_host: ${n.ansible_host}
           private_ip: ${n.private_ip}
           is_ingress: ${n.ingress}
-          is_nat_gateway: ${nat_enabled && name == nat_gateway_id}
+          is_nat_gateway: ${nat_enabled && n.has_public_ip}
           use_nat_gateway: ${!n.has_public_ip}
           k8s_labels: ${jsonencode(n.k8s_labels)}
           k8s_taints: ${jsonencode(n.k8s_taints)}

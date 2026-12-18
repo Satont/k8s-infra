@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
   - cilium.yaml
   - priority-classes.yaml
+  - hcloud-nat-failover.yaml
   - argocd-config.yaml
   - tenants.yaml
   - node-feature-discovery.yaml

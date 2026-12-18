@@ -1,0 +1,111 @@
+# Prerequisite out-of-band Secret (never commit token to Git):
+#   kubectl -n hcloud-nat-failover create secret generic hcloud-nat-failover \
+#     --from-literal=token="$HCLOUD_TOKEN"
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: hcloud-nat-failover
+  namespace: hcloud-nat-failover
+  labels:
+    app.kubernetes.io/name: hcloud-nat-failover
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hcloud-nat-failover
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hcloud-nat-failover
+    spec:
+      serviceAccountName: hcloud-nat-failover
+      priorityClassName: platform-critical
+      terminationGracePeriodSeconds: 10
+      nodeSelector:
+        role: control_plane
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: controller
+          image: python:3.13-alpine
+          command: ["python3", "-u", "/app/nat_failover.py"]
+          env:
+            - name: HCLOUD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hcloud-nat-failover
+                  key: token
+            - name: HCLOUD_NETWORK_NAME
+              value: prod-net
+            - name: ROUTE_DESTINATION
+              value: "0.0.0.0/0"
+            - name: LEASE_NAME
+              value: hcloud-nat-gateway
+            - name: LEASE_DURATION_SECONDS
+              value: "15"
+            - name: RENEW_DEADLINE_SECONDS
+              value: "10"
+            - name: RETRY_PERIOD_SECONDS
+              value: "3"
+            - name: RECONCILE_INTERVAL_SECONDS
+              value: "30"
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - "test -f /tmp/heartbeat && [ $(( $(date +%s) - $(cat /tmp/heartbeat) )) -lt 30 ]"
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: script
+          configMap:
+            name: hcloud-nat-failover-script
+            defaultMode: 0555
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Mi

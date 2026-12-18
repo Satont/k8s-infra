@@ -1,0 +1,26 @@
+# HA NAT-gateway failover controller for Hetzner Private Network (`0.0.0.0/0` route).
+# Runs on control-plane nodes (`cp-1..3`), uses a Kubernetes Lease for leader election,
+# and dynamically switches the Hetzner network default route to the active leader's private IP.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hcloud-nat-failover
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Satont/k8s-infra.git
+    targetRevision: main
+    path: platform/hcloud-nat-failover
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: hcloud-nat-failover
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

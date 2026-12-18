@@ -1,0 +1,451 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hcloud-nat-failover-script
+  namespace: hcloud-nat-failover
+data:
+  nat_failover.py: |
+    #!/usr/bin/env python3
+    """
+    Lightweight HA NAT-gateway failover controller for Hetzner Cloud Private Networks.
+
+    Runs as a DaemonSet on all control-plane nodes (`cp-1..3`) that have nftables MASQUERADE
+    enabled. Uses Kubernetes `coordination.k8s.io/v1` Lease leader election with an internet
+    egress pre-check:
+      - Only nodes with working internet egress acquire/renew the Lease.
+      - The active Lease leader ensures the Hetzner Private Network `0.0.0.0/0` route points
+        to its own private IP (`status.hostIP`).
+      - On SIGTERM or egress loss, the leader steps down immediately for near-instant failover.
+    """
+
+    from __future__ import annotations
+
+    import datetime as dt
+    import json
+    import logging
+    import os
+    import signal
+    import socket
+    import ssl
+    import sys
+    import threading
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    from pathlib import Path
+
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(message)s",
+        stream=sys.stdout,
+    )
+    log = logging.getLogger("hcloud-nat-failover")
+
+    K8S_HOST = os.environ.get("KUBERNETES_SERVICE_HOST", "kubernetes.default.svc")
+    K8S_PORT = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+    SA_TOKEN_PATH = Path("/var/run/secrets/kubernetes.io/serviceaccount/token")
+    SA_CA_PATH = Path("/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
+    HEARTBEAT_PATH = Path("/tmp/heartbeat")
+
+    HCLOUD_API_BASE = "https://api.hetzner.cloud/v1"
+    HCLOUD_TOKEN = os.environ["HCLOUD_TOKEN"].strip()
+    HCLOUD_NETWORK_NAME = os.environ.get("HCLOUD_NETWORK_NAME", "prod-net").strip()
+    ROUTE_DESTINATION = os.environ.get("ROUTE_DESTINATION", "0.0.0.0/0").strip()
+
+    NODE_NAME = os.environ["NODE_NAME"].strip()
+    NODE_IP = os.environ["NODE_IP"].strip()
+    POD_NAMESPACE = os.environ.get("POD_NAMESPACE", "hcloud-nat-failover").strip()
+    LEASE_NAME = os.environ.get("LEASE_NAME", "hcloud-nat-gateway").strip()
+    HOLDER_IDENTITY = f"{NODE_NAME}/{NODE_IP}"
+
+    LEASE_DURATION = int(os.environ.get("LEASE_DURATION_SECONDS", "15"))
+    RENEW_DEADLINE = int(os.environ.get("RENEW_DEADLINE_SECONDS", "10"))
+    RETRY_PERIOD = float(os.environ.get("RETRY_PERIOD_SECONDS", "3"))
+    RECONCILE_INTERVAL = float(os.environ.get("RECONCILE_INTERVAL_SECONDS", "30"))
+    EGRESS_TIMEOUT = float(os.environ.get("EGRESS_CHECK_TIMEOUT_SECONDS", "2"))
+    EGRESS_TARGETS = [
+        tuple(item.strip().rsplit(":", 1))
+        for item in os.environ.get("EGRESS_CHECK_TARGETS", "1.1.1.1:443,8.8.8.8:443").split(",")
+        if ":" in item
+    ]
+
+    STOP_EVENT = threading.Event()
+
+
+    def _handle_signal(signum: int, _frame: object) -> None:
+        log.info("Received signal %s, initiating graceful step-down", signum)
+        STOP_EVENT.set()
+
+
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+
+
+    def utc_now() -> dt.datetime:
+        return dt.datetime.now(dt.timezone.utc)
+
+
+    def fmt_micro_time(ts: dt.datetime) -> str:
+        return ts.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+    def parse_k8s_time(val: str | None) -> dt.datetime | None:
+        if not val:
+            return None
+        s = val.rstrip("Z")
+        if "." in s:
+            head, frac = s.split(".", 1)
+            frac = (frac + "000000")[:6]
+            s = f"{head}.{frac}"
+            fmt = "%Y-%m-%dT%H:%M:%S.%f"
+        else:
+            fmt = "%Y-%m-%dT%H:%M:%S"
+        return dt.datetime.strptime(s, fmt).replace(tzinfo=dt.timezone.utc)
+
+
+    def touch_heartbeat() -> None:
+        try:
+            HEARTBEAT_PATH.write_text(str(int(time.time())))
+        except OSError:
+            pass
+
+
+    def check_internet_egress() -> bool:
+        for host, port_str in EGRESS_TARGETS:
+            try:
+                with socket.create_connection((host, int(port_str)), timeout=EGRESS_TIMEOUT):
+                    return True
+            except OSError:
+                continue
+        return False
+
+
+    class K8sLeaseClient:
+        def __init__(self) -> None:
+            self.ssl_ctx = ssl.create_default_context(cafile=str(SA_CA_PATH))
+            self.base = (
+                f"https://{K8S_HOST}:{K8S_PORT}/apis/coordination.k8s.io/v1"
+                f"/namespaces/{POD_NAMESPACE}/leases"
+            )
+
+        def _req(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+            token = SA_TOKEN_PATH.read_text().strip()
+            data = json.dumps(body).encode("utf-8") if body is not None else None
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json",
+            }
+            if data is not None:
+                headers["Content-Type"] = "application/json"
+            req = urllib.request.Request(f"{self.base}{path}", data=data, headers=headers, method=method)
+            try:
+                with urllib.request.urlopen(req, context=self.ssl_ctx, timeout=5) as resp:
+                    return resp.status, json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                raw = exc.read().decode("utf-8", errors="replace")
+                try:
+                    payload = json.loads(raw)
+                except json.JSONDecodeError:
+                    payload = {"message": raw}
+                return exc.code, payload
+
+        def get_lease(self) -> tuple[int, dict]:
+            return self._req("GET", f"/{LEASE_NAME}")
+
+        def create_lease(self, now: dt.datetime) -> tuple[int, dict]:
+            ts = fmt_micro_time(now)
+            body = {
+                "apiVersion": "coordination.k8s.io/v1",
+                "kind": "Lease",
+                "metadata": {"name": LEASE_NAME, "namespace": POD_NAMESPACE},
+                "spec": {
+                    "holderIdentity": HOLDER_IDENTITY,
+                    "leaseDurationSeconds": LEASE_DURATION,
+                    "acquireTime": ts,
+                    "renewTime": ts,
+                    "leaseTransitions": 0,
+                },
+            }
+            return self._req("POST", "", body)
+
+        def update_lease(self, lease: dict) -> tuple[int, dict]:
+            return self._req("PUT", f"/{LEASE_NAME}", lease)
+
+        def release_lease(self) -> None:
+            code, lease = self.get_lease()
+            if code != 200:
+                return
+            spec = lease.get("spec") or {}
+            if spec.get("holderIdentity") != HOLDER_IDENTITY:
+                return
+            spec["holderIdentity"] = ""
+            spec["renewTime"] = fmt_micro_time(utc_now())
+            lease["spec"] = spec
+            rc, _ = self.update_lease(lease)
+            if rc == 200:
+                log.info("Released Lease %s cleanly", LEASE_NAME)
+            else:
+                log.warning("Lease release returned HTTP %s", rc)
+
+
+    class HCloudClient:
+        def __init__(self, token: str) -> None:
+            self.token = token
+
+        def _req(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+            data = json.dumps(body).encode("utf-8") if body is not None else None
+            headers = {
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/json",
+            }
+            if data is not None:
+                headers["Content-Type"] = "application/json"
+            req = urllib.request.Request(f"{HCLOUD_API_BASE}{path}", data=data, headers=headers, method=method)
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    return resp.status, json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                raw = exc.read().decode("utf-8", errors="replace")
+                try:
+                    payload = json.loads(raw)
+                except json.JSONDecodeError:
+                    payload = {"message": raw}
+                return exc.code, payload
+
+        def get_network(self, name: str) -> dict:
+            q = urllib.parse.urlencode({"name": name})
+            code, data = self._req("GET", f"/networks?{q}")
+            if code != 200:
+                raise RuntimeError(f"Hetzner GET /networks failed: HTTP {code} {data}")
+            for net in data.get("networks", []):
+                if net.get("name") == name:
+                    return net
+            raise RuntimeError(f"Hetzner network {name!r} not found")
+
+        def wait_action(self, action_id: int, timeout: float = 20.0) -> None:
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                code, data = self._req("GET", f"/actions/{action_id}")
+                if code != 200:
+                    raise RuntimeError(f"Hetzner GET /actions/{action_id} failed: HTTP {code}")
+                action = data.get("action") or {}
+                status = action.get("status")
+                if status == "success":
+                    return
+                if status == "error":
+                    raise RuntimeError(f"Hetzner action {action_id} failed: {action.get('error')}")
+                time.sleep(0.5)
+            raise RuntimeError(f"Timed out waiting for Hetzner action {action_id}")
+
+        def ensure_nat_route(self, network_name: str, destination: str, target_gateway: str) -> bool:
+            net = self.get_network(network_name)
+            net_id = net["id"]
+            routes = [r for r in net.get("routes", []) if r.get("destination") == destination]
+
+            if len(routes) == 1 and routes[0].get("gateway") == target_gateway:
+                return False
+
+            old_gateways = [r.get("gateway") for r in routes if r.get("gateway") != target_gateway]
+            for old_gw in old_gateways:
+                code, data = self._req(
+                    "POST",
+                    f"/networks/{net_id}/actions/delete_route",
+                    {"destination": destination, "gateway": old_gw},
+                )
+                if code in (200, 201):
+                    action_id = (data.get("action") or {}).get("id")
+                    if action_id:
+                        self.wait_action(action_id)
+                elif code in (404, 422):
+                    # Route may have already been removed in a concurrent update
+                    log.warning("delete_route %s via %s returned HTTP %s (%s), continuing", destination, old_gw, code, data.get("error", {}).get("code"))
+                else:
+                    raise RuntimeError(f"delete_route failed: HTTP {code} {data}")
+
+            # Re-check whether target route already exists before adding
+            if not any(r.get("gateway") == target_gateway for r in routes):
+                code, data = self._req(
+                    "POST",
+                    f"/networks/{net_id}/actions/add_route",
+                    {"destination": destination, "gateway": target_gateway},
+                )
+                if code in (200, 201):
+                    action_id = (data.get("action") or {}).get("id")
+                    if action_id:
+                        self.wait_action(action_id)
+                elif code == 422:
+                    # Re-verify state in case of race
+                    verify = self.get_network(network_name)
+                    if not any(
+                        r.get("destination") == destination and r.get("gateway") == target_gateway
+                        for r in verify.get("routes", [])
+                    ):
+                        raise RuntimeError(f"add_route failed: HTTP {code} {data}")
+                else:
+                    raise RuntimeError(f"add_route failed: HTTP {code} {data}")
+
+            log.info(
+                "Switched Hetzner route %s on %s (id=%s) from %s to %s (node=%s)",
+                destination,
+                network_name,
+                net_id,
+                old_gateways or ["<none>"],
+                target_gateway,
+                NODE_NAME,
+            )
+            return True
+
+
+    def main() -> int:
+        k8s = K8sLeaseClient()
+        hcloud = HCloudClient(HCLOUD_TOKEN)
+
+        is_leader = False
+        last_renew_mono = 0.0
+        next_reconcile_mono = 0.0
+        egress_down_logged = False
+
+        log.info(
+            "Starting hcloud-nat-failover: holder=%s network=%s destination=%s lease=%s/%s duration=%ss",
+            HOLDER_IDENTITY,
+            HCLOUD_NETWORK_NAME,
+            ROUTE_DESTINATION,
+            POD_NAMESPACE,
+            LEASE_NAME,
+            LEASE_DURATION,
+        )
+
+        try:
+            while not STOP_EVENT.is_set():
+                touch_heartbeat()
+                egress_ok = check_internet_egress()
+
+                if not egress_ok:
+                    if not egress_down_logged:
+                        log.warning("Internet egress check failed on %s; refusing/stepping down from Lease", NODE_NAME)
+                        egress_down_logged = True
+                    if is_leader:
+                        try:
+                            k8s.release_lease()
+                        except Exception as exc:
+                            log.warning("Failed to release Lease during egress outage: %s", exc)
+                        is_leader = False
+                    STOP_EVENT.wait(RETRY_PERIOD)
+                    continue
+
+                if egress_down_logged:
+                    log.info("Internet egress restored on %s", NODE_NAME)
+                    egress_down_logged = False
+
+                now = utc_now()
+                now_mono = time.monotonic()
+
+                try:
+                    code, lease = k8s.get_lease()
+                    if code == 404:
+                        rc, _ = k8s.create_lease(now)
+                        if rc in (200, 201):
+                            is_leader = True
+                            last_renew_mono = now_mono
+                            next_reconcile_mono = 0.0
+                            log.info("Acquired new Lease %s as %s", LEASE_NAME, HOLDER_IDENTITY)
+                        elif rc == 409:
+                            is_leader = False
+                        else:
+                            log.warning("Create Lease failed: HTTP %s", rc)
+                    elif code == 200:
+                        spec = lease.get("spec") or {}
+                        holder = spec.get("holderIdentity") or ""
+                        renew_time = parse_k8s_time(spec.get("renewTime"))
+                        duration = int(spec.get("leaseDurationSeconds") or LEASE_DURATION)
+
+                        if holder == HOLDER_IDENTITY:
+                            spec["renewTime"] = fmt_micro_time(now)
+                            spec["leaseDurationSeconds"] = LEASE_DURATION
+                            lease["spec"] = spec
+                            rc, _ = k8s.update_lease(lease)
+                            if rc == 200:
+                                if not is_leader:
+                                    log.info("Resumed leadership of Lease %s as %s", LEASE_NAME, HOLDER_IDENTITY)
+                                    next_reconcile_mono = 0.0
+                                is_leader = True
+                                last_renew_mono = now_mono
+                            elif rc == 409:
+                                is_leader = False
+                                log.info("Lost Lease %s due to conflict", LEASE_NAME)
+                            else:
+                                log.warning("Renew Lease failed: HTTP %s", rc)
+                        else:
+                            expired = (
+                                not holder
+                                or renew_time is None
+                                or (now - renew_time).total_seconds() >= duration
+                            )
+                            if expired:
+                                transitions = int(spec.get("leaseTransitions") or 0) + 1
+                                ts = fmt_micro_time(now)
+                                spec["holderIdentity"] = HOLDER_IDENTITY
+                                spec["leaseDurationSeconds"] = LEASE_DURATION
+                                spec["acquireTime"] = ts
+                                spec["renewTime"] = ts
+                                spec["leaseTransitions"] = transitions
+                                lease["spec"] = spec
+                                rc, _ = k8s.update_lease(lease)
+                                if rc == 200:
+                                    is_leader = True
+                                    last_renew_mono = now_mono
+                                    next_reconcile_mono = 0.0
+                                    log.info(
+                                        "Took over Lease %s from %s as %s (transitions=%s)",
+                                        LEASE_NAME,
+                                        holder or "<released>",
+                                        HOLDER_IDENTITY,
+                                        transitions,
+                                    )
+                                elif rc == 409:
+                                    is_leader = False
+                                else:
+                                    log.warning("Takeover Lease failed: HTTP %s", rc)
+                            else:
+                                if is_leader:
+                                    log.info("Lease %s is now held by %s; stepping down locally", LEASE_NAME, holder)
+                                is_leader = False
+                    else:
+                        log.warning("GET Lease returned HTTP %s", code)
+                except Exception as exc:
+                    log.warning("Lease loop error: %s", exc)
+
+                if is_leader and (time.monotonic() - last_renew_mono) > RENEW_DEADLINE:
+                    log.warning("Exceeded renew deadline (%ss); clearing local leader flag", RENEW_DEADLINE)
+                    is_leader = False
+
+                if is_leader and time.monotonic() >= next_reconcile_mono:
+                    try:
+                        changed = hcloud.ensure_nat_route(HCLOUD_NETWORK_NAME, ROUTE_DESTINATION, NODE_IP)
+                        if not changed and next_reconcile_mono == 0.0:
+                            log.info(
+                                "Verified Hetzner route %s on %s already points to %s (node=%s)",
+                                ROUTE_DESTINATION,
+                                HCLOUD_NETWORK_NAME,
+                                NODE_IP,
+                                NODE_NAME,
+                            )
+                        next_reconcile_mono = time.monotonic() + RECONCILE_INTERVAL
+                    except Exception as exc:
+                        log.error("Hetzner route reconciliation error: %s", exc)
+                        next_reconcile_mono = time.monotonic() + 5.0
+
+                STOP_EVENT.wait(RETRY_PERIOD)
+        finally:
+            if is_leader:
+                try:
+                    k8s.release_lease()
+                except Exception as exc:
+                    log.warning("Error releasing Lease on exit: %s", exc)
+
+        return 0
+
+
+    if __name__ == "__main__":
+        sys.exit(main())
