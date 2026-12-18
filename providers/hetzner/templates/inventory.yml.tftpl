@@ -5,6 +5,7 @@ all:
     cluster_name: "${cluster_name}"
     k3s_private_iface: enp7s0
     cilium_wireguard_encryption: false
+    nat_subnet_gateway: "${nat_subnet_gw}"
   children:
     control_plane:
       hosts:
@@ -14,6 +15,8 @@ all:
           ansible_host: ${n.ansible_host}
           private_ip: ${n.private_ip}
           is_ingress: ${n.ingress}
+          is_nat_gateway: ${nat_enabled && name == nat_gateway_id}
+          use_nat_gateway: ${!n.has_public_ip}
           k8s_labels: ${jsonencode(n.k8s_labels)}
           k8s_taints: ${jsonencode(n.k8s_taints)}
 %{ endif ~}
@@ -26,6 +29,11 @@ all:
           ansible_host: ${n.ansible_host}
           private_ip: ${n.private_ip}
           is_ingress: ${n.ingress}
+          is_nat_gateway: false
+          use_nat_gateway: ${!n.has_public_ip}
+%{ if !n.has_public_ip ~}
+          ansible_ssh_common_args: "-o ProxyJump=root@${bastion_host} -o StrictHostKeyChecking=accept-new"
+%{ endif ~}
           k8s_labels: ${jsonencode(n.k8s_labels)}
           k8s_taints: ${jsonencode(n.k8s_taints)}
 %{ endif ~}
@@ -38,6 +46,11 @@ all:
           ansible_host: ${n.ansible_host}
           private_ip: ${n.private_ip}
           is_ingress: ${n.ingress}
+          is_nat_gateway: false
+          use_nat_gateway: ${!n.has_public_ip}
+%{ if !n.has_public_ip ~}
+          ansible_ssh_common_args: "-o ProxyJump=root@${bastion_host} -o StrictHostKeyChecking=accept-new"
+%{ endif ~}
           k8s_labels: ${jsonencode(n.k8s_labels)}
           k8s_taints: ${jsonencode(n.k8s_taints)}
 %{ endif ~}

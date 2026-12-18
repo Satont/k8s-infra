@@ -3,6 +3,43 @@
   ansible.builtin.hostname:
     name: "{{ inventory_hostname }}"
 
+- name: Configure default route and DNS via Private Network NAT gateway on private-only nodes
+  when: use_nat_gateway | default(false) | bool
+  block:
+    - name: Install persistent private-nat-route systemd service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/private-nat-route.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Default route via Private Network NAT gateway ({{ nat_subnet_gateway | default('10.0.0.1') }})
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/bin/sh -c 'IFACE=$(ip -o -4 addr show | awk "/{{ private_ip }}\//{print \$2; exit}"); ip route replace default via {{ nat_subnet_gateway | default("10.0.0.1") }} dev "$IFACE"'
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Enable and start private-nat-route service
+      ansible.builtin.systemd:
+        name: private-nat-route
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Ensure public DNS resolvers are configured on private-only nodes
+      ansible.builtin.copy:
+        dest: /etc/resolv.conf
+        mode: "0644"
+        content: |
+          nameserver 1.1.1.1
+          nameserver 8.8.8.8
+      when: ansible_facts['dns']['nameservers'] | default([]) | length == 0
+
 - name: Install base system packages
   ansible.builtin.apt:
     name:

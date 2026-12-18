@@ -13,11 +13,8 @@ terraform {
   }
 
   # Remote state backend (configure via backend.hcl, see backend.hcl.example).
-  # Uncomment ONE block below (http for GitLab Managed State, or s3 for S3-compatible storage).
-  #
-  # backend "http" {}
-  #
-  # backend "s3" {}
+  # Defaults to S3-compatible storage (Cloudflare R2, Yandex Object Storage, AWS S3, MinIO).
+  backend "s3" {}
 
   # Optional: OpenTofu native client-side state encryption.
   # Uncomment and set TF_VAR_state_encryption_passphrase (>= 16 chars) when using remote state.

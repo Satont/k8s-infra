@@ -21,6 +21,7 @@ table inet k3s_guard {
     iifname "cilium*" accept
     iifname "lxc*" accept
 
+{% if not (use_nat_gateway | default(false) | bool) %}
     # Stateful return traffic & ICMP/ICMPv6 (PMTUD, NDP, ping) on public interface
     iifname "{{ firewall_public_iface }}" ct state established,related accept
     iifname "{{ firewall_public_iface }}" ip protocol icmp accept
@@ -46,5 +47,19 @@ table inet k3s_guard {
 
     # Default drop everything else arriving on the public interface (blocks 6443, etcd, kubelet, VXLAN, DBs, etc.)
     iifname "{{ firewall_public_iface }}" drop
+{% endif %}
   }
 }
+
+{% if is_nat_gateway | default(false) | bool %}
+# Isolated NAT masquerade table for private-only cluster nodes (db/workers without public IPs)
+table ip k3s_nat
+delete table ip k3s_nat
+
+table ip k3s_nat {
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+    ip saddr 10.0.0.0/16 oifname "{{ firewall_public_iface }}" masquerade
+  }
+}
+{% endif %}

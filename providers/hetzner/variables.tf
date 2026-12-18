@@ -52,7 +52,19 @@ variable "ingress_allowed_cidrs" {
 }
 
 variable "enable_ipv4_on_private_pools" {
-  description = "Attach public IPv4 to non-ingress pools (saves €0.50/mo per node if disabled, requires NAT gateway or IPv6 for outbound internet)"
+  description = "Attach public IPv4 to non-ingress pools (db/workers). Keep false to run private-only nodes behind the CP NAT gateway (saves Primary IP quota & €0.50/mo per node)."
+  type        = bool
+  default     = false
+}
+
+variable "enable_ipv6" {
+  description = "Attach public IPv6 to public nodes. Keep false to conserve Hetzner Primary IP quota."
+  type        = bool
+  default     = false
+}
+
+variable "enable_nat_gateway" {
+  description = "Create a Hetzner Private Network default route (0.0.0.0/0) through the first control-plane node so private-only db/worker nodes have outbound internet."
   type        = bool
   default     = true
 }

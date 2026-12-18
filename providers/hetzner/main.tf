@@ -28,6 +28,10 @@ locals {
     for pool_name, pool in var.node_pools : pool_name => pool
     if pool.placement_group
   }
+
+  cp_node_names  = sort([for name, cfg in local.nodes : name if cfg.ansible_group == "control_plane"])
+  nat_gateway_id = local.cp_node_names[0]
+  nat_gateway_ip = local.nodes[local.nat_gateway_id].private_ip
 }
 
 # --- SSH Keys (existing in Hetzner Cloud Console) ---
@@ -114,14 +118,14 @@ resource "hcloud_server" "node" {
   ssh_keys           = [for k in data.hcloud_ssh_key.this : k.id]
   placement_group_id = each.value.placement_group ? hcloud_placement_group.pool[each.value.pool_name].id : null
 
-  firewall_ids = concat(
+  firewall_ids = each.value.public_ipv4 ? concat(
     [hcloud_firewall.base.id],
     each.value.ingress ? [hcloud_firewall.ingress.id] : [],
-  )
+  ) : []
 
   public_net {
     ipv4_enabled = each.value.public_ipv4
-    ipv6_enabled = true
+    ipv6_enabled = each.value.public_ipv4 && var.enable_ipv6
   }
 
   network {
@@ -184,15 +188,31 @@ resource "hcloud_load_balancer_service" "https" {
   proxyprotocol    = var.load_balancer_proxy_protocol
 }
 
+# --- Optional NAT Gateway route for private-only pools (db/workers without public IP) ---
+# Routes outbound 0.0.0.0/0 from the Hetzner Private Network via the first control-plane node.
+# Ansible enables nftables MASQUERADE on that node and configures `default via 10.0.0.1` on private nodes.
+resource "hcloud_network_route" "nat_gateway" {
+  count       = var.enable_nat_gateway ? 1 : 0
+  network_id  = hcloud_network.cluster.id
+  destination = "0.0.0.0/0"
+  gateway     = local.nat_gateway_ip
+  depends_on  = [hcloud_network_subnet.cluster, hcloud_server.node]
+}
+
 # --- Render provider-agnostic Ansible inventory.yml ---
 resource "local_file" "ansible_inventory" {
   filename        = "${path.module}/${var.inventory_output_path}"
   file_permission = "0600"
   content = templatefile("${path.module}/templates/inventory.yml.tftpl", {
-    cluster_name = var.cluster_name
+    cluster_name   = var.cluster_name
+    bastion_host   = hcloud_server.node[local.nat_gateway_id].ipv4_address
+    nat_gateway_id = local.nat_gateway_id
+    nat_enabled    = var.enable_nat_gateway
+    nat_subnet_gw  = cidrhost(var.network_cidr, 1)
     nodes = {
       for name, cfg in local.nodes : name => {
-        ansible_host  = hcloud_server.node[name].ipv4_address != "" ? hcloud_server.node[name].ipv4_address : hcloud_server.node[name].ipv6_address
+        has_public_ip = cfg.public_ipv4
+        ansible_host  = cfg.public_ipv4 ? hcloud_server.node[name].ipv4_address : cfg.private_ip
         private_ip    = cfg.private_ip
         ansible_group = cfg.ansible_group
         ingress       = cfg.ingress

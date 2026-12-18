@@ -1,8 +1,14 @@
 ---
 # Full cluster converge OR add new nodes (`make ansible-add NODE=wk-5`).
 
-- name: "1. Base OS tuning, firewall, and optional Tailscale"
-  hosts: all
+- name: "1a. Base OS tuning, firewall, and NAT gateway on first control-plane node"
+  hosts: control_plane[0]
+  become: true
+  roles:
+    - base
+
+- name: "1b. Base OS tuning, private NAT route, and firewall on remaining nodes"
+  hosts: all:!control_plane[0]
   become: true
   roles:
     - base
