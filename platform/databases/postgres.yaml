@@ -91,15 +91,13 @@ spec:
     # 30Gi PG + 25Gi ClickHouse + 5Gi Keeper = 60Gi max on 80 GB CX33 NVMe
     size: 30Gi
 
-  # STRONGLY RECOMMENDED for production: continuous WAL archiving + weekly basebackups to S3/R2
-  # via the official CloudNativePG Barman Cloud plugin (`cnpg-barman-plugin`).
-  # Create Secret `pg-s3-backup` (see secrets.example.yaml), apply ObjectStore + ScheduledBackup below,
-  # and uncomment `plugins:` here:
-  # plugins:
-  #   - name: barman-cloud.cloudnative-pg.io
-  #     isWALArchiver: true
-  #     parameters:
-  #       barmanObjectName: r2-store
+  # Continuous WAL archiving + weekly basebackups to S3/R2 via CloudNativePG Barman Cloud plugin.
+  # Prerequisites (applied out-of-band, never committed): Secret `pg-s3-backup` + ObjectStore `r2-store`.
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: r2-store
 
   resources:
     requests:
@@ -108,7 +106,23 @@ spec:
     limits:
       cpu: "2500m"
       memory: 3584Mi
+---
+# Automated weekly full basebackup (Sunday 03:00 UTC) + continuous WAL archiving (PITR):
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: main-pg-weekly
+  namespace: databases
+spec:
+  schedule: "0 0 3 * * 0"
+  backupOwnerReference: self
+  cluster:
+    name: main-pg
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
 # ---
+# # Example ObjectStore (apply out-of-band with your real R2/S3 bucket & endpoint — do NOT commit real endpoints):
 # apiVersion: barmancloud.cnpg.io/v1
 # kind: ObjectStore
 # metadata:
@@ -150,18 +164,3 @@ spec:
 #       limits:
 #         cpu: 500m
 #         memory: 256Mi
-# ---
-# # Automated weekly full basebackup (Sunday 03:00 UTC) + continuous WAL archiving (PITR):
-# apiVersion: postgresql.cnpg.io/v1
-# kind: ScheduledBackup
-# metadata:
-#   name: main-pg-weekly
-#   namespace: databases
-# spec:
-#   schedule: "0 0 3 * * 0"
-#   backupOwnerReference: self
-#   cluster:
-#     name: main-pg
-#   method: plugin
-#   pluginConfiguration:
-#     name: barman-cloud.cloudnative-pg.io
