@@ -54,12 +54,19 @@ data:
     role = "primary"
     pool_size = 15
 
-    # Twir DB (primary-only initially to mirror legacy pgdog behavior with zero read-after-write lag)
+    # Twir DB (RW-split across primary + 2 synchronous RPO=0 standbys via main-pg-ro)
     [[databases]]
     name = "twir"
     host = "main-pg-rw"
     port = 5432
     role = "primary"
+    pool_size = 35
+
+    [[databases]]
+    name = "twir"
+    host = "main-pg-ro"
+    port = 5432
+    role = "replica"
     pool_size = 35
 ---
 apiVersion: v1

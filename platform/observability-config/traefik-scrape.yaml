@@ -1,0 +1,20 @@
+# VictoriaMetrics scrape for platform Traefik DaemonSet pods (:9100/metrics)
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: traefik
+  namespace: observability
+spec:
+  namespaceSelector:
+    matchNames:
+      - traefik
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+      relabelConfigs:
+        - targetLabel: job
+          replacement: traefik

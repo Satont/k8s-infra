@@ -43,6 +43,11 @@ spec:
           spec:
             scrapeInterval: 30s
             selectAllByDefault: true
+            # Strip high-cardinality NFD CPUID node labels copied onto kubelet/cadvisor metrics so
+            # VictoriaMetrics does not drop container_* series over maxLabelsPerTimeseries (40).
+            inlineRelabelConfig:
+              - action: labeldrop
+                regex: "feature_node_kubernetes_io_.*"
             resources:
               requests:
                 cpu: 50m
@@ -58,11 +63,23 @@ spec:
         defaultDatasources:
           extra:
             - name: VictoriaLogs
+              uid: victorialogs
               type: victoriametrics-logs-datasource
               access: proxy
               url: http://victoria-logs-victoria-logs-single-server.observability.svc:9428
               isDefault: false
+              jsonData:
+                logLevelRules:
+                  - { field: detected_level, operator: equals, value: trace, level: trace }
+                  - { field: detected_level, operator: equals, value: debug, level: debug }
+                  - { field: detected_level, operator: equals, value: info, level: info }
+                  - { field: detected_level, operator: equals, value: warn, level: warning }
+                  - { field: detected_level, operator: equals, value: error, level: error }
+                  - { field: detected_level, operator: equals, value: critical, level: critical }
+                  - { field: detected_level, operator: equals, value: fatal, level: critical }
+                  - { field: detected_level, operator: equals, value: unknown, level: unknown }
             - name: VictoriaTraces
+              uid: victoriatraces
               type: jaeger
               access: proxy
               url: http://victoria-traces.observability.svc:10428/select/jaeger
@@ -70,6 +87,17 @@ spec:
         # Shared Grafana for satont (Admin) and lexot (Viewer on shared K8s folder + Editor on own folder/org)
         grafana:
           enabled: true
+          sidecar:
+            dashboards:
+              enabled: true
+              searchNamespace: ALL
+              folderAnnotation: grafana_folder
+              provider:
+                foldersFromFilesStructure: true
+                allowUiUpdates: true
+            datasources:
+              enabled: true
+              searchNamespace: ALL
           plugins:
             - victoriametrics-logs-datasource
           grafana.ini:

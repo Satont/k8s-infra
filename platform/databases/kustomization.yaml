@@ -8,3 +8,4 @@ resources:
   - pgdog.yaml
   - clickhouse-keeper.yaml
   - clickhouse.yaml
+  - monitoring.yaml

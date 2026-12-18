@@ -18,5 +18,6 @@ resources:
   - victoria-logs.yaml
   - victoria-traces.yaml
   - victoria-metrics.yaml
+  - observability-config.yaml
   - alloy.yaml
   - databases.yaml

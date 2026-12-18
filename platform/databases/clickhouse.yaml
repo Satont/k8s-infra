@@ -39,10 +39,32 @@ spec:
       query_log/engine: "ENGINE = MergeTree PARTITION BY toYYYYMM(event_date) ORDER BY (event_date, event_time) TTL event_date + INTERVAL 7 DAY"
       metric_log/engine: "ENGINE = MergeTree PARTITION BY toYYYYMM(event_date) ORDER BY (event_date, event_time) TTL event_date + INTERVAL 7 DAY"
       asynchronous_metric_log/engine: "ENGINE = MergeTree PARTITION BY toYYYYMM(event_date) ORDER BY (event_date, event_time) TTL event_date + INTERVAL 7 DAY"
+    # Native Prometheus metrics endpoint on :9363/metrics for VictoriaMetrics scraping
+    files:
+      prometheus.xml: |
+        <clickhouse>
+          <prometheus>
+            <endpoint>/metrics</endpoint>
+            <port>9363</port>
+            <metrics>true</metrics>
+            <events>true</events>
+            <asynchronous_metrics>true</asynchronous_metrics>
+            <errors>true</errors>
+          </prometheus>
+        </clickhouse>
     profiles:
       # Bounded for CX33 (8 GB RAM) co-located with PostgreSQL; raise on CX43 (16 GB)
       owner_profile/max_memory_usage: 1073741824
       owner_profile/max_execution_time: 60
+      # Twir profile: server-side async_insert batching to coalesce small ReplicatedMergeTree inserts
+      twir_profile/max_memory_usage: 1073741824
+      twir_profile/max_execution_time: 60
+      twir_profile/async_insert: 1
+      twir_profile/wait_for_async_insert: 0
+      twir_profile/async_insert_busy_timeout_ms: 500
+      twir_profile/async_insert_busy_timeout_min_ms: 200
+      twir_profile/async_insert_busy_timeout_max_ms: 1000
+      twir_profile/async_insert_max_data_size: 10485760
       lexot_profile/max_memory_usage: 536870912
       lexot_profile/max_execution_time: 30
     users:
@@ -77,7 +99,7 @@ spec:
           secretKeyRef:
             name: clickhouse-users
             key: twir_password_sha256
-      twir/profile: owner_profile
+      twir/profile: twir_profile
       twir/networks/ip:
         - "0.0.0.0/0"
         - "::/0"
@@ -109,6 +131,10 @@ spec:
           containers:
             - name: clickhouse
               image: clickhouse/clickhouse-server:26.7-alpine
+              ports:
+                - name: metrics
+                  containerPort: 9363
+                  protocol: TCP
               resources:
                 requests:
                   cpu: 100m
