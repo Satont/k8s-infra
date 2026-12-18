@@ -7,3 +7,4 @@ resources:
   - argocd-rbac-cm.yaml
   - argocd-notifications-cm.yaml
   - egress-gateway-policy.yaml
+  - ingressroute.yaml

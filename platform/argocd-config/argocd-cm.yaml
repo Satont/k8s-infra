@@ -13,8 +13,7 @@ metadata:
     app.kubernetes.io/name: argocd-cm
     app.kubernetes.io/part-of: argocd
 data:
-  # Replace with your real Argo CD UI domain
-  url: https://argocd.example.com
+  url: https://argocd.twir.app
 
   # Local accounts (apiKey allows CI/CLI tokens, login allows UI access)
   accounts.satont: apiKey, login

@@ -74,8 +74,7 @@ spec:
             - victoriametrics-logs-datasource
           grafana.ini:
             server:
-              # Replace with your real Grafana domain
-              root_url: https://grafana.example.com
+              root_url: https://grafana.twir.app
             users:
               allow_sign_up: false
               default_theme: dark

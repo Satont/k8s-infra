@@ -1,0 +1,24 @@
+# Argo CD UI + CLI at argocd.twir.app behind Cloudflare Tunnel (`argocd.twir.app -> http://traefik`).
+# TLS terminates at Cloudflare; argocd-server runs with server.insecure=true.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  entryPoints:
+    - web
+  routes:
+    - kind: Rule
+      match: Host(`argocd.twir.app`) && Header(`Content-Type`, `application/grpc`)
+      priority: 11
+      services:
+        - name: argocd-server
+          port: 80
+          scheme: h2c
+    - kind: Rule
+      match: Host(`argocd.twir.app`)
+      priority: 10
+      services:
+        - name: argocd-server
+          port: 80
