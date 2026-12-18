@@ -1,0 +1,47 @@
+# Routes outbound internet traffic from Argo CD pods (e.g. GitLab/GitHub/Helm pulls, Telegram alerts)
+# through Cilium Egress Gateway on control-plane nodes (`cp-1..3`) instead of relying solely on cp-1's
+# static NAT gateway. Whitelist the public IPv4 addresses of cp-1..3 on private Git servers (e.g. GitLab).
+#
+# NOTE: Open-source Cilium distributes matching pods across `egressGateways` deterministically by
+# CiliumEndpoint UID. Automatic failover on sudden node crash requires either removing/unlabeling
+# the failed node or an external VIP/health controller.
+apiVersion: cilium.io/v2
+kind: CiliumEgressGatewayPolicy
+metadata:
+  name: argocd-egress-gateway
+spec:
+  selectors:
+    - podSelector:
+        matchLabels:
+          io.kubernetes.pod.namespace: argocd
+  destinationCIDRs:
+    - "0.0.0.0/0"
+  excludedCIDRs:
+    # Keep cluster pod/service CIDRs, Hetzner private LAN, Tailscale, and link-local traffic internal
+    - "10.0.0.0/8"
+    - "100.64.0.0/10"
+    - "169.254.0.0/16"
+    - "172.16.0.0/12"
+    - "192.168.0.0/16"
+  # Required by CRD schema; overridden by `egressGateways` below
+  egressGateway:
+    nodeSelector:
+      matchLabels:
+        role: control_plane
+    interface: eth0
+  egressGateways:
+    - nodeSelector:
+        matchLabels:
+          role: control_plane
+          kubernetes.io/hostname: cp-1
+      interface: eth0
+    - nodeSelector:
+        matchLabels:
+          role: control_plane
+          kubernetes.io/hostname: cp-2
+      interface: eth0
+    - nodeSelector:
+        matchLabels:
+          role: control_plane
+          kubernetes.io/hostname: cp-3
+      interface: eth0
