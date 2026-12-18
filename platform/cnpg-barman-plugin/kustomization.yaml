@@ -1,0 +1,6 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Official CloudNativePG Barman Cloud Plugin (required for WAL archiving & backups on *-minimal-* images)
+resources:
+  - https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml

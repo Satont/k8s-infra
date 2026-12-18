@@ -91,26 +91,15 @@ spec:
     # 30Gi PG + 25Gi ClickHouse + 5Gi Keeper = 60Gi max on 80 GB CX33 NVMe
     size: 30Gi
 
-  # STRONGLY RECOMMENDED for production: continuous WAL archiving + daily basebackups to S3.
-  # Uncomment after creating Secret `pg-s3-backup` (see secrets.example.yaml) and add the ScheduledBackup below.
-  # backup:
-  #   retentionPolicy: "14d"
-  #   barmanObjectStore:
-  #     destinationPath: s3://my-k8s-backups/prod/postgres
-  #     endpointURL: https://storage.yandexcloud.net
-  #     s3Credentials:
-  #       accessKeyId:
-  #         name: pg-s3-backup
-  #         key: ACCESS_KEY_ID
-  #       secretAccessKey:
-  #         name: pg-s3-backup
-  #         key: ACCESS_SECRET_KEY
-  #     wal:
-  #       compression: zstd
-  #       maxParallel: 2
-  #     data:
-  #       compression: zstd
-  #       jobs: 2
+  # STRONGLY RECOMMENDED for production: continuous WAL archiving + weekly basebackups to S3/R2
+  # via the official CloudNativePG Barman Cloud plugin (`cnpg-barman-plugin`).
+  # Create Secret `pg-s3-backup` (see secrets.example.yaml), apply ObjectStore + ScheduledBackup below,
+  # and uncomment `plugins:` here:
+  # plugins:
+  #   - name: barman-cloud.cloudnative-pg.io
+  #     isWALArchiver: true
+  #     parameters:
+  #       barmanObjectName: r2-store
 
   resources:
     requests:
@@ -120,14 +109,59 @@ spec:
       cpu: "2500m"
       memory: 3584Mi
 # ---
-# # Uncomment alongside spec.backup above for automated daily basebackups (03:00 UTC):
+# apiVersion: barmancloud.cnpg.io/v1
+# kind: ObjectStore
+# metadata:
+#   name: r2-store
+#   namespace: databases
+# spec:
+#   retentionPolicy: "14d"
+#   configuration:
+#     destinationPath: s3://REPLACE_WITH_BACKUP_BUCKET/prod/postgres
+#     endpointURL: https://REPLACE_WITH_ACCOUNT_ID.r2.cloudflarestorage.com
+#     s3AddressingStyle: path
+#     s3Credentials:
+#       accessKeyId:
+#         name: pg-s3-backup
+#         key: ACCESS_KEY_ID
+#       secretAccessKey:
+#         name: pg-s3-backup
+#         key: ACCESS_SECRET_KEY
+#       region:
+#         name: pg-s3-backup
+#         key: AWS_REGION
+#     wal:
+#       compression: zstd
+#       maxParallel: 2
+#     data:
+#       compression: zstd
+#       jobs: 2
+#   instanceSidecarConfiguration:
+#     env:
+#       # Required for Cloudflare R2 compatibility with boto3 >= 1.36
+#       - name: AWS_REQUEST_CHECKSUM_CALCULATION
+#         value: when_required
+#       - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+#         value: when_required
+#     resources:
+#       requests:
+#         cpu: 25m
+#         memory: 64Mi
+#       limits:
+#         cpu: 500m
+#         memory: 256Mi
+# ---
+# # Automated weekly full basebackup (Sunday 03:00 UTC) + continuous WAL archiving (PITR):
 # apiVersion: postgresql.cnpg.io/v1
 # kind: ScheduledBackup
 # metadata:
-#   name: main-pg-daily
+#   name: main-pg-weekly
 #   namespace: databases
 # spec:
-#   schedule: "0 0 3 * * *"
+#   schedule: "0 0 3 * * 0"
 #   backupOwnerReference: self
 #   cluster:
 #     name: main-pg
+#   method: plugin
+#   pluginConfiguration:
+#     name: barman-cloud.cloudnative-pg.io

@@ -10,6 +10,16 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Delete=false,Prune=false
 spec:
+  # Optional: operator-managed incremental backups to S3/R2 (Altinity operator 0.28+).
+  # Create Secret `ch-s3-backup` (see secrets.example.yaml) and uncomment `backup:` + `backup-sidecar` + schedule below.
+  # backup:
+  #   enabled: "yes"
+  #   podTemplate: backup-sidecar
+  #   storageConfig:
+  #     valueFrom:
+  #       secretKeyRef:
+  #         name: ch-s3-backup
+  #         key: config.yml
   configuration:
     zookeeper:
       # Native Altinity operator reference to ClickHouseKeeperInstallation `main-chk`
@@ -115,3 +125,22 @@ spec:
   selector:
     matchLabels:
       clickhouse.altinity.com/chi: main-ch
+# ---
+# # Weekly full + daily incremental ClickHouse backups (03:30 UTC, 14d retention):
+# apiVersion: clickhouse.altinity.com/v1
+# kind: ClickHouseBackupSchedule
+# metadata:
+#   name: main-ch-r2
+#   namespace: databases
+# spec:
+#   clickHouseInstallation: main-ch
+#   backupNamePrefix: main-ch
+#   time: "03:30"
+#   timeZone: UTC
+#   schedules:
+#     - period: daily
+#       keep: 14
+#       incremental: true
+#     - period: weekly
+#       day: 0
+#       keep: 2

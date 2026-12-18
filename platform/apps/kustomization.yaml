@@ -8,6 +8,7 @@ resources:
   - tenants.yaml
   - node-feature-discovery.yaml
   - cnpg-operator.yaml
+  - cnpg-barman-plugin.yaml
   - clickhouse-operator.yaml
   - traefik.yaml
   - cert-manager.yaml
