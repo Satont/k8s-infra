@@ -54,13 +54,18 @@ spec:
           enabled: false
         alertmanager:
           enabled: false
-        # Wire shared VictoriaLogs into Grafana via victoria-metrics-k8s-stack's native datasource provisioning
+        # Wire shared VictoriaLogs and VictoriaTraces into Grafana via victoria-metrics-k8s-stack's native datasource provisioning
         defaultDatasources:
           extra:
             - name: VictoriaLogs
               type: victoriametrics-logs-datasource
               access: proxy
               url: http://victoria-logs-victoria-logs-single-server.observability.svc:9428
+              isDefault: false
+            - name: VictoriaTraces
+              type: jaeger
+              access: proxy
+              url: http://victoria-traces.observability.svc:10428/select/jaeger
               isDefault: false
         # Shared Grafana for satont (Admin) and lexot (Viewer on shared K8s folder + Editor on own folder/org)
         grafana:

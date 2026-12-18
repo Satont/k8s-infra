@@ -70,6 +70,7 @@ spec:
     podTemplates:
       - name: ch-pod
         spec:
+          priorityClassName: platform-databases
           nodeSelector:
             role: db
           tolerations:

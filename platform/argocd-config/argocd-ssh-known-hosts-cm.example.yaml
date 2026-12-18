@@ -1,0 +1,14 @@
+# Example: add SSH host keys for self-hosted GitLab / private Git servers used by Argo CD.
+# Copy to argocd-ssh-known-hosts-cm.yaml and add to platform/argocd-config/kustomization.yaml,
+# OR run `ssh-keyscan -p 2222 gitlab.example.com` and append to the ConfigMap below.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-ssh-known-hosts-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-ssh-known-hosts-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  ssh_known_hosts: |
+    # [gitlab.example.com]:2222 ssh-ed25519 AAAA...

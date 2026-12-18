@@ -95,6 +95,7 @@ spec:
       labels:
         app.kubernetes.io/name: pgdog
     spec:
+      priorityClassName: platform-databases
       nodeSelector:
         role: workers
       terminationGracePeriodSeconds: 50

@@ -2,6 +2,8 @@
 # Passwords are NEVER stored in git — set them after bootstrap via:
 #   argocd account update-password --account satont --new-password ...
 #   argocd account update-password --account lexot --new-password ...
+# Generate CI deploy token (API key only, no UI login):
+#   argocd account generate-token --account ci --id gitlab-ci
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -17,8 +19,11 @@ data:
   # Local accounts (apiKey allows CI/CLI tokens, login allows UI access)
   accounts.satont: apiKey, login
   accounts.lexot: apiKey, login
+  # Non-interactive CI deploy account (read + sync only, no UI login — see argocd-rbac-cm.yaml)
+  accounts.ci: apiKey
 
   # Disable default built-in admin account once your personal account works (optional):
   # admin.enabled: "false"
 
-  kustomize.buildOptions: --load-restrictor LoadRestrictionsNone
+  # Enable repo-root configMapGenerator paths + KSOPS (SOPS secret decryption in argocd-repo-server)
+  kustomize.buildOptions: --load-restrictor LoadRestrictionsNone --enable-alpha-plugins --enable-exec

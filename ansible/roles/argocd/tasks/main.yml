@@ -15,9 +15,45 @@
         -f https://raw.githubusercontent.com/argoproj/argo-cd/{{ argocd_version }}/manifests/install.yaml
       changed_when: false
 
-    - name: Wait for argocd-server rollout
+    - name: Copy KSOPS repo-server patch to control-plane
+      ansible.builtin.copy:
+        src: repo-server-ksops-patch.yaml
+        dest: /tmp/argocd-repo-server-ksops-patch.yaml
+        mode: "0600"
+
+    - name: Patch argocd-repo-server with KSOPS initContainer and sops-age mount
       ansible.builtin.command: >-
-        kubectl -n {{ argocd_namespace }} rollout status deploy/argocd-server --timeout=180s
+        kubectl -n {{ argocd_namespace }} patch deployment argocd-repo-server
+        --patch-file /tmp/argocd-repo-server-ksops-patch.yaml
+      changed_when: false
+
+    - name: Seed SOPS age key secret if local SOPS_AGE_KEY_FILE is set
+      when: sops_age_key_file is defined and sops_age_key_file | length > 0
+      block:
+        - name: Read local SOPS age key
+          ansible.builtin.set_fact:
+            _age_key_content: "{{ lookup('file', sops_age_key_file) }}"
+          no_log: true
+
+        - name: Apply argocd/sops-age Secret
+          ansible.builtin.shell: |
+            kubectl -n "{{ argocd_namespace }}" create secret generic sops-age \
+              --from-literal=keys.txt="$AGE_KEY" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          environment:
+            AGE_KEY: "{{ _age_key_content }}"
+          no_log: true
+          changed_when: false
+
+        - name: Restart argocd-repo-server to pick up sops-age key
+          ansible.builtin.command: >-
+            kubectl -n {{ argocd_namespace }} rollout restart deploy/argocd-repo-server
+          changed_when: false
+
+    - name: Wait for argocd-server and argocd-repo-server rollouts
+      ansible.builtin.shell: |
+        kubectl -n "{{ argocd_namespace }}" rollout status deploy/argocd-server --timeout=180s
+        kubectl -n "{{ argocd_namespace }}" rollout status deploy/argocd-repo-server --timeout=180s
       changed_when: false
 
     - name: Apply root Platform App-of-Apps Application

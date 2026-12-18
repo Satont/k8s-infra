@@ -3,8 +3,10 @@ kind: Kustomization
 
 resources:
   - cilium.yaml
+  - priority-classes.yaml
   - argocd-config.yaml
   - tenants.yaml
+  - node-feature-discovery.yaml
   - cnpg-operator.yaml
   - clickhouse-operator.yaml
   - traefik.yaml
@@ -12,6 +14,7 @@ resources:
   - cert-manager-issuers.yaml
   - descheduler.yaml
   - victoria-logs.yaml
+  - victoria-traces.yaml
   - victoria-metrics.yaml
   - alloy.yaml
   - databases.yaml

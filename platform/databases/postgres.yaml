@@ -13,6 +13,7 @@ spec:
   instances: 3
   imageName: ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie
   primaryUpdateStrategy: unsupervised
+  priorityClassName: platform-databases
 
   affinity:
     podAntiAffinityType: required

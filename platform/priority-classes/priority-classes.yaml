@@ -1,0 +1,33 @@
+# Cluster-wide PriorityClasses so memory pressure evicts non-critical workloads
+# before shared databases or critical production services.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: platform-databases
+value: 1000000
+globalDefault: false
+description: "Highest user-space priority for stateful databases and connection poolers (CNPG, ClickHouse, Keeper, PgDog)."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: platform-critical
+value: 500000
+globalDefault: false
+description: "High priority for latency-sensitive production application services."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: platform-default
+value: 100000
+globalDefault: true
+description: "Default priority for general workloads when no priorityClassName is specified."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: platform-low
+value: 10000
+globalDefault: false
+description: "Low priority for batch jobs, backups, and non-critical workloads."

@@ -15,6 +15,12 @@ data:
     # Cluster owner — full admin access (platform + all tenants)
     g, satont, role:admin
 
+    # CI deploy account — read & trigger sync on owner apps only (no update, delete, or exec)
+    p, role:ci-deploy, projects, get, tenant-owner, allow
+    p, role:ci-deploy, applications, get, tenant-owner/*, allow
+    p, role:ci-deploy, applications, sync, tenant-owner/*, allow
+    g, ci, role:ci-deploy
+
     # lexot — strictly scoped to AppProject "tenant-lexot" (namespace "lexot")
     p, role:tenant-lexot, projects, get, tenant-lexot, allow
     p, role:tenant-lexot, applications, *, tenant-lexot/*, allow

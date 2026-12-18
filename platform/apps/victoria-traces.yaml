@@ -1,0 +1,47 @@
+# Shared VictoriaTraces (single-node, ~150 MiB RAM) for OpenTelemetry (OTLP) distributed tracing.
+# Replaces heavy multi-DB trace backends (like Uptrace + its dedicated CH/PG/Redis) and exposes:
+#   - OTLP gRPC: victoria-traces.observability.svc:4317
+#   - OTLP HTTP: http://victoria-traces.observability.svc:10428/insert/opentelemetry/v1/traces
+#   - Jaeger API (for Grafana): http://victoria-traces.observability.svc:10428/select/jaeger
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: victoria-traces
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: https://victoriametrics.github.io/helm-charts/
+    chart: victoria-traces-single
+    targetRevision: 0.1.13
+    helm:
+      releaseName: victoria-traces
+      valuesObject:
+        server:
+          fullnameOverride: victoria-traces
+          retentionPeriod: 7d
+          extraArgs:
+            otlpGRPCListenAddr: ":4317"
+          persistentVolume:
+            enabled: true
+            storageClassName: local-path
+            size: 15Gi
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

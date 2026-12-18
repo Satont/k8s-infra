@@ -59,3 +59,6 @@ argocd_namespace: "argocd"
 # Public or private Git repo URL that holds platform/ manifests (this repo!)
 platform_git_repo_url: "https://github.com/Satont/k8s-infra.git"
 platform_git_revision: "main"
+
+# Optional: path to local SOPS age private key to seed argocd/sops-age Secret for KSOPS decryption
+sops_age_key_file: "{{ lookup('env', 'SOPS_AGE_KEY_FILE') }}"

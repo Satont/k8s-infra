@@ -1,0 +1,47 @@
+# Node Feature Discovery (NFD): automatically labels every node with hardware/CPU capabilities
+# (e.g. feature.node.kubernetes.io/cpu-cpuid.AVX2=true) so workloads like AVX2-compiled apps
+# can safely target capable nodes without risking SIGILL on heterogeneous hardware.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: node-feature-discovery
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: default
+  source:
+    repoURL: https://kubernetes-sigs.github.io/node-feature-discovery/charts
+    chart: node-feature-discovery
+    targetRevision: 0.20.1
+    helm:
+      releaseName: nfd
+      valuesObject:
+        master:
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+        worker:
+          tolerations:
+            - operator: Exists
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: node-feature-discovery
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

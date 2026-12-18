@@ -1,0 +1,86 @@
+# Argo CD Notifications -> Telegram webhook (deployed, sync-failed, health-degraded).
+# Prerequisites: create Secret `argocd-notifications-secret` in namespace `argocd` with keys:
+#   telegram-token   (Bot API token from @BotFather)
+#   telegram-chat-id (target Telegram chat/group ID)
+#
+# Example:
+#   kubectl -n argocd create secret generic argocd-notifications-secret \
+#     --from-literal=telegram-token='123456:ABC...' \
+#     --from-literal=telegram-chat-id='-100...'
+#
+# Notifications stay silently inactive until `argocd-notifications-secret` exists.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-notifications-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  context: |
+    argocdUrl: https://argocd.example.com
+  service.webhook.telegram: |
+    url: https://api.telegram.org/bot$telegram-token/sendMessage?chat_id=$telegram-chat-id
+    headers:
+      - name: Content-Type
+        value: application/json
+  subscriptions: |
+    - recipients:
+        - telegram
+      triggers:
+        - on-deployed
+        - on-sync-failed
+        - on-health-degraded
+  trigger.on-deployed: |
+    - description: The new revision is synced and healthy
+      oncePer: app.status.operationState?.syncResult?.revision
+      send: [app-deployed]
+      when: app.status.operationState != nil and app.status.operationState.phase in ['Succeeded'] and app.status.health.status == 'Healthy'
+  trigger.on-sync-failed: |
+    - description: The sync failed
+      send: [app-sync-failed]
+      when: app.status.operationState != nil and app.status.operationState.phase in ['Error', 'Failed']
+  trigger.on-health-degraded: |
+    - description: The application is Degraded
+      send: [app-health-degraded]
+      when: app.status.health.status == 'Degraded'
+  template.app-deployed: |
+    webhook:
+      telegram:
+        method: POST
+        body: |
+          {{- $rev := .app.status.operationState.syncResult.revision -}}
+          {{- $commit := call .repo.GetCommitMetadata $rev -}}
+          {{- $text := printf "✅ <b>%s</b> deployed <code>%s</code>\n\n%s\n\n<a href=\"%s/applications/argocd/%s\">Argo CD</a>" .app.metadata.name (trunc 8 $rev) (html (trunc 2000 $commit.Message)) .context.argocdUrl .app.metadata.name -}}
+          {"parse_mode":"HTML","link_preview_options":{"is_disabled":true},"text":{{ toJson $text }}}
+  template.app-sync-failed: |
+    webhook:
+      telegram:
+        method: POST
+        body: |
+          {{- $op := .app.status.operationState -}}
+          {{- $rev := default "" .app.status.sync.revision -}}
+          {{- $failed := "" -}}
+          {{- if $op.syncResult -}}
+          {{- range $op.syncResult.resources -}}
+          {{- if or (eq (default "" .status) "SyncFailed") (has (default "" .hookPhase) (list "Failed" "Error")) -}}
+          {{- $failed = printf "%s\n• %s/%s: %s" $failed .kind .name (default "" .message) -}}
+          {{- end -}}
+          {{- end -}}
+          {{- end -}}
+          {{- $text := printf "❌ <b>%s</b> sync %s at <code>%s</code>\n\n%s\n%s\n\n<a href=\"%s/applications/argocd/%s\">Argo CD</a>" .app.metadata.name $op.phase (trunc 8 $rev) (html (trunc 1000 (default "" $op.message))) (html (trunc 2000 $failed)) .context.argocdUrl .app.metadata.name -}}
+          {"parse_mode":"HTML","link_preview_options":{"is_disabled":true},"text":{{ toJson $text }}}
+  template.app-health-degraded: |
+    webhook:
+      telegram:
+        method: POST
+        body: |
+          {{- $degraded := "" -}}
+          {{- range .app.status.resources -}}
+          {{- if and .health (eq (default "" .health.status) "Degraded") -}}
+          {{- $degraded = printf "%s\n• %s/%s: %s" $degraded .kind .name (default "" .health.message) -}}
+          {{- end -}}
+          {{- end -}}
+          {{- $text := printf "🔴 <b>%s</b> is Degraded\n%s\n\n<a href=\"%s/applications/argocd/%s\">Argo CD</a>" .app.metadata.name (html (trunc 2000 $degraded)) .context.argocdUrl .app.metadata.name -}}
+          {"parse_mode":"HTML","link_preview_options":{"is_disabled":true},"text":{{ toJson $text }}}

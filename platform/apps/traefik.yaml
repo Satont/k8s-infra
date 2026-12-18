@@ -75,6 +75,12 @@ spec:
         ingressClass:
           enabled: true
           isDefaultClass: true
+        # Real client IP resolution plugin for Tencent Cloud EdgeOne & Cloudflare CDN headers
+        experimental:
+          plugins:
+            traefik-real-ip:
+              moduleName: github.com/zekihan/traefik-real-ip
+              version: v0.1.23
         # Never use built-in acme.json with multi-replica Traefik OSS — use cert-manager Secrets instead!
         persistence:
           enabled: false

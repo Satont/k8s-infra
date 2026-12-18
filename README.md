@@ -15,13 +15,14 @@ k8s-infra/
 │   │   ├── base/               # sysctl под Postgres/K8s, noatime, изолированный nftables guard, опц. Tailscale
 │   │   ├── k3s/                # HA k3s (1/3/5 CP + любые пулы db/workers; flannel/kube-proxy отключены)
 │   │   ├── cilium/             # Day-1 бутстрап Cilium eBPF CNI + Hubble (через k3s 127.0.0.1:6444 без SPOF)
-│   │   └── argocd/             # установка Argo CD и root App-of-Apps
+│   │   └── argocd/             # установка Argo CD + KSOPS (SOPS age decryption) и root App-of-Apps
 │   ├── site.yml                # первичная установка или добавление новых нод (--limit)
 │   ├── remove-node.yml         # безопасный drain + защита от потери etcd/CNPG/local-path PVC + удаление ноды
 │   └── upgrade-k3s.yml         # rolling-обновление k3s по 1 ноде без даунтайма (делегирует kubectl на другую CP-ноду)
 └── platform/                   # Слой 3 (100% чистый K8s + Helm-чарты через Argo CD)
-    ├── apps/                   # App-of-Apps (9 официальных Helm-чартов + конфиги)
-    ├── argocd-config/          # локальные аккаунты и строгий multi-tenant RBAC
+    ├── apps/                   # App-of-Apps (11 официальных Helm-чартов + конфиги)
+    ├── priority-classes/       # общекластерные PriorityClasses (databases > critical > default > low)
+    ├── argocd-config/          # локальные аккаунты (satont, lexot, ci), RBAC, Telegram notifications, SSH hosts
     ├── tenants/                # изолированные Namespace + AppProject + ResourceQuota (satont + lexot)
     ├── databases/              # общие HA БД: 3× CNPG Postgres + 3× PgDog + 2× ClickHouse + 3× Keeper
     ├── cert-manager-issuers/   # Let's Encrypt HTTP-01 ClusterIssuers (общие TLS Secret'ы для всех Traefik)
@@ -90,6 +91,7 @@ set -a && source .env && set +a
 | `TF_VAR_state_encryption_passphrase` | Опционально | Пароль (`>= 16` символов) для client-side шифрования state в OpenTofu |
 | `TAILSCALE_AUTHKEY` | Опционально | Auth key Tailscale (если `tailscale_enabled: true` в `all.yml`) |
 | `ETCD_S3_ACCESS_KEY` / `ETCD_S3_SECRET_KEY` | Если `k3s_etcd_s3_enabled: true` | S3-ключи для авто-бэкапов embedded `etcd` в k3s |
+| `SOPS_AGE_KEY_FILE` | Опционально | Путь к приватному `age`-ключу для сидирования `argocd/sops-age` (KSOPS в `argocd-repo-server`) |
 
 > **Форк репозитория:** если форкаешь `k8s-infra` под свой GitHub/GitLab URL, обнови `repoURL` в `platform/apps/*.yaml` и `platform_git_repo_url` в `ansible/group_vars/all.yml`:
 > ```bash
@@ -157,11 +159,13 @@ kubectl get nodes -o wide
 | **Cilium CNI** | `cilium/cilium` | `1.20.6` | eBPF-сеть, замена `kube-proxy`, WireGuard, `NetworkPolicy`, **Hubble UI** |
 | **CloudNativePG** | `cloudnative-pg/cloudnative-pg` | `0.30.0` | Оператор HA PostgreSQL 18.1 |
 | **Altinity ClickHouse** | `altinity/altinity-clickhouse-operator` | `0.28.0` | Оператор HA ClickHouse + Keeper |
-| **Traefik** | `traefik/traefik` | `43.3.1` | Ingress `DaemonSet` на `hostPort: 80/443` |
+| **Traefik** | `traefik/traefik` | `43.3.1` | Ingress `DaemonSet` на `hostPort: 80/443` + плагин `traefik-real-ip` (EdgeOne/CF) |
+| **Node Feature Discovery** | `kubernetes-sigs/node-feature-discovery` | `0.20.1` | Авто-лейблы CPU/hardware (`cpu-cpuid.AVX2=true` и др.) |
 | **cert-manager** | `jetstack/cert-manager` | `v1.21.4` | Let's Encrypt TLS в общих K8s `Secret` |
 | **Descheduler** | `descheduler/descheduler` | `0.37.0` | Авто-ребалансировка подов при добавлении нод |
 | **VictoriaMetrics Stack** | `victoriametrics/victoria-metrics-k8s-stack` | `0.100.2` | `VMSingle` + `VMAgent` + `node-exporter` + `kube-state-metrics` + **общая Grafana** |
 | **VictoriaLogs** | `victoriametrics/victoria-logs-single` | `0.13.15` | Общее хранилище логов (~80 MiB RAM) |
+| **VictoriaTraces** | `victoriametrics/victoria-traces-single` | `0.1.13` | Общее хранилище OTLP-трейсов (`:4317` gRPC / `:10428` HTTP + Jaeger для Grafana) |
 | **Grafana Alloy** | `grafana/alloy` | `1.17.0` | DaemonSet сборщик логов всех подов → VictoriaLogs |
 
 ### Настройка Tencent Cloud (порты 80 / 443)
@@ -218,9 +222,8 @@ kubectl get nodes -o wide
 ### Первичная заливка секретов БД (до синхронизации `databases`)
 ```bash
 # Скопируй platform/databases/secrets.example.yaml, подставь реальные пароли (и SHA-256 для ClickHouse)
-# и примени напрямую в кластер (либо зашифруй локально через SOPS + age и применяй `sops -d ... | kubectl apply -f -`).
-# Примечание: в базовой установке Argo CD плагин KSOPS не подключён — если хочешь хранить секреты в Git
-# и расшифровывать их автоматически внутри кластера, добавь External Secrets Operator или KSOPS в argocd-repo-server.
+# и примени напрямую в кластер (либо зашифруй через SOPS + age — KSOPS в argocd-repo-server
+# уже подключён и автоматически расшифрует *.sops.yaml, когда сидирован Secret argocd/sops-age).
 kubectl create namespace databases --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f /path/to/local/databases-secrets.yaml
 ```
@@ -235,8 +238,9 @@ kubectl apply -f /path/to/local/databases-secrets.yaml
 
 ## Общая Observability (`namespace: observability`)
 
-Устанавливается автоматически через Helm-чарты `victoria-metrics-k8s-stack`, `victoria-logs-single` и `alloy`:
-- В **Grafana** уже из коробки подключены `VictoriaMetrics` (с готовыми K8s/Node/Pod дашбордами) и `VictoriaLogs`.
+Устанавливается автоматически через Helm-чарты `victoria-metrics-k8s-stack`, `victoria-logs-single`, `victoria-traces-single` и `alloy`:
+- В **Grafana** уже из коробки подключены `VictoriaMetrics` (с готовыми K8s/Node/Pod дашбордами), `VictoriaLogs` и `VictoriaTraces` (Jaeger API).
+- Приложения шлют OTLP-трейсы на `victoria-traces.observability.svc:4317` (gRPC) или `http://victoria-traces.observability.svc:10428/insert/opentelemetry/v1/traces` (HTTP).
 - Пароль встроенного `admin` Grafana берётся из секрета чарта:
   ```bash
   kubectl -n observability get secret vm-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
