@@ -14,9 +14,10 @@ spec:
     helm:
       releaseName: clickhouse-operator
       valuesObject:
-        # Watch all namespaces (empty [] only watches the operator's own namespace when not in kube-system)
+        # Explicit literal namespace(s): regex [".*"] breaks controller-runtime cache for ClickHouseBackupSchedule in 0.28.0
+        # and also prevents tenants from spawning unmanaged ClickHouse clusters outside `databases`.
         watchNamespaces:
-          - ".*"
+          - "databases"
         metrics:
           enabled: true
         operator:
