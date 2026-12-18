@@ -20,6 +20,10 @@ spec:
         kubeProxyReplacement: true
         k8sServiceHost: "127.0.0.1"
         k8sServicePort: 6444
+        bpf:
+          masquerade: true
+        egressGateway:
+          enabled: true
         ipam:
           mode: kubernetes
         routingMode: tunnel

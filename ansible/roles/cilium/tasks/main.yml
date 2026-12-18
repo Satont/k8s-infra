@@ -29,6 +29,8 @@
           --set kubeProxyReplacement=true \
           --set k8sServiceHost=127.0.0.1 \
           --set k8sServicePort=6444 \
+          --set bpf.masquerade=true \
+          --set egressGateway.enabled=true \
           --set ipam.mode=kubernetes \
           --set routingMode=tunnel \
           --set tunnelProtocol=vxlan \
