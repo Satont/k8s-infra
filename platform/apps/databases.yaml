@@ -1,7 +1,7 @@
 # Shared HA Databases tier (namespace `databases`):
-#   - 3x CloudNativePG PostgreSQL 18.1 (SYNC RPO=0 on dedicated postgres nodes)
-#   - 3x PgDog shared pooler on worker nodes (per-DB pool_size + optional RW-split)
-#   - 2x ClickHouse Active-Active + 3x ClickHouse Keeper (quorum 2/3)
+#   - 3x CloudNativePG PostgreSQL 18.1 (SYNC RPO=0 on dedicated `role: db` nodes)
+#   - PgDog DaemonSet on worker nodes (1 per worker + PreferSameNode, per-DB pool_size + optional RW-split)
+#   - 2x ClickHouse Active-Active + 3x ClickHouse Keeper (quorum 2/3) on dedicated `role: db` nodes
 # NOTE: Seed Secrets from platform/databases/secrets.example.yaml before syncing!
 apiVersion: argoproj.io/v1alpha1
 kind: Application

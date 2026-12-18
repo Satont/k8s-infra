@@ -1,6 +1,9 @@
 # Copy to terraform.tfvars (gitignored!) and fill in your real values.
-# Example layout: 3x CX23 (CP) + 3x CX33 (CNPG Postgres) + 4x CX33 (Workers + Traefik) = €80.90/mo
-# Alternative (9 nodes with 16GB workers): 3x CX23 + 3x CX33 + 3x CX43 = €94.41/mo
+# Default 8-node HA layout (~€48/mo on Hetzner CX33):
+#   - 3x CX33 (Control Plane + Traefik 80/443 ingress)
+#   - 3x CX33 (Dedicated DB pool: CNPG Postgres + ClickHouse + ClickHouse Keeper on local NVMe)
+#   - 2x CX33 (General Workers: apps, PgDog DaemonSet, Argo CD, VictoriaMetrics/Logs/Grafana)
+# Upgrade tip: swap `db` or `workers` server_type to "cx43" (8 vCPU / 16 GB / 160 GB) anytime per node.
 
 cluster_name = "prod"
 location     = "nbg1" # Keep all nodes in ONE DC (nbg1 or hel1) for <1ms RTT!
@@ -12,7 +15,7 @@ ssh_key_names = ["my-ssh-key"]
 # Restrict SSH to your admin IP / VPN CIDR in production
 ssh_allowed_cidrs = ["0.0.0.0/0", "::/0"]
 
-# Restrict 80/443 on ingress nodes to Tencent Cloud EdgeOne / CDN origin CIDRs
+# Restrict 80/443 on ingress nodes (cp-1..cp-3) to Tencent Cloud EdgeOne / CDN origin CIDRs
 # (leave 0.0.0.0/0 during initial cert-manager HTTP-01 verification, then tighten!)
 ingress_allowed_cidrs = ["0.0.0.0/0", "::/0"]
 
@@ -21,14 +24,13 @@ ingress_allowed_cidrs = ["0.0.0.0/0", "::/0"]
 create_load_balancer = false
 
 node_pools = {
-  # 3x HA Control Plane (embedded etcd quorum).
-  # Note: cx33 (8 GB) gives comfortable headroom for etcd + Cilium eBPF + Hubble; cx23 (4 GB) is the tight minimum.
-  # Tip: set ingress = true here if you want Traefik on CP nodes instead of workers.
+  # 3x HA Control Plane (embedded etcd quorum) + Traefik DaemonSet on ports 80/443.
+  # Keeping ingress=true on CP gives 3 stable origin IPs for Tencent Cloud regardless of worker scaling.
   cp = {
     ansible_group   = "control_plane"
     server_type     = "cx33"
     placement_group = true
-    ingress         = false
+    ingress         = true
     k8s_taints      = ["node-role.kubernetes.io/control-plane:NoSchedule"]
     nodes = {
       cp-1 = { private_ip = "10.0.2.11" }
@@ -37,32 +39,30 @@ node_pools = {
     }
   }
 
-  # 3x Dedicated CloudNativePG (PostgreSQL) nodes on local NVMe.
-  postgres = {
-    ansible_group   = "postgres"
+  # 3x Dedicated Database nodes on local NVMe (3x CNPG Postgres + 2x ClickHouse + 3x ClickHouse Keeper).
+  db = {
+    ansible_group   = "db"
     server_type     = "cx33"
     placement_group = true
     ingress         = false
-    k8s_taints      = ["dedicated=postgres:NoSchedule"]
+    k8s_taints      = ["dedicated=db:NoSchedule"]
     nodes = {
-      pg-1 = { private_ip = "10.0.2.21" }
-      pg-2 = { private_ip = "10.0.2.22" }
-      pg-3 = { private_ip = "10.0.2.23" }
+      db-1 = { private_ip = "10.0.2.21" }
+      db-2 = { private_ip = "10.0.2.22" }
+      db-3 = { private_ip = "10.0.2.23" }
     }
   }
 
-  # 4x General Workers (apps, observability, and Traefik on ports 80/443).
-  # To add a 5th worker later, simply add: wk-5 = { private_ip = "10.0.2.35" }
+  # 2x General Workers (apps, PgDog DaemonSet, Argo CD, Observability).
+  # To add a 3rd worker later, simply add: wk-3 = { private_ip = "10.0.2.33" }
   workers = {
     ansible_group   = "workers"
     server_type     = "cx33"
     placement_group = true
-    ingress         = true
+    ingress         = false
     nodes = {
       wk-1 = { private_ip = "10.0.2.31" }
       wk-2 = { private_ip = "10.0.2.32" }
-      wk-3 = { private_ip = "10.0.2.33" }
-      wk-4 = { private_ip = "10.0.2.34" }
     }
   }
 }

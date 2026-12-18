@@ -13,7 +13,7 @@ k8s-infra/
 │   ├── group_vars/all.example.yml
 │   ├── roles/
 │   │   ├── base/               # sysctl под Postgres/K8s, noatime, изолированный nftables guard, опц. Tailscale
-│   │   ├── k3s/                # HA k3s (1/3/5 CP + любые пулы postgres/workers; flannel/kube-proxy отключены)
+│   │   ├── k3s/                # HA k3s (1/3/5 CP + любые пулы db/workers; flannel/kube-proxy отключены)
 │   │   ├── cilium/             # Day-1 бутстрап Cilium eBPF CNI + Hubble (через k3s 127.0.0.1:6444 без SPOF)
 │   │   └── argocd/             # установка Argo CD и root App-of-Apps
 │   ├── site.yml                # первичная установка или добавление новых нод (--limit)
@@ -39,19 +39,20 @@ Internet ──▶ Tencent Cloud EdgeOne / CDN
                     │  HTTP/HTTPS :80 / :443 (active-active origin group + health checks)
                     ▼
         ┌───────────────────────────────────────────────┐
-        │ Ingress-ноды (лейбл ingress=true)             │
-        │ Traefik DaemonSet (hostPort: 80 / 443)        │
+        │ 3× Control Plane + Traefik (ingress=true)     │
+        │ etcd quorum + Traefik DaemonSet (hostPort 80/443)
         │ + cert-manager (TLS в K8s Secrets)            │
         └───────────────────┬───────────────────────────┘
                             │ Private Network (10.0.2.0/24) или WireGuard
           ┌─────────────────┴─────────────────┐
           ▼                                   ▼
-   Workers (apps)                   3× CNPG Postgres (NVMe)
-   [role=workers]                   [role=postgres, taint NoSchedule]
-                                    SYNC ANY 1 (RPO=0) + WAL → S3
+   2× Workers (apps)                3× DB nodes (NVMe)
+   [role=workers]                   [role=db, taint dedicated=db:NoSchedule]
+   PgDog DaemonSet + Argo CD +      3× CNPG Postgres (SYNC ANY 1, RPO=0)
+   VictoriaMetrics/Logs/Grafana     + 2× ClickHouse + 3× ClickHouse Keeper
 ```
 
-- **Traefik** крутится как `DaemonSet` **только на нодах с `ingress: true`** (по умолчанию — воркеры; при желании можно перенести на `control_plane`, просто переставив `ingress = true` в `tfvars` — toleration уже добавлен).
+- **Traefik** крутится как `DaemonSet` **на нодах с `ingress: true`** (по умолчанию — `3× control_plane`: 3 стабильных origin IP для Tencent Cloud, которые не меняются при добавлении/удалении воркеров). При желании можно перенести на `workers`, просто переставив `ingress = true` в `tfvars`.
 - **Нет проблемы `acme.json` на нескольких Traefik:** TLS-сертификаты выпускает `cert-manager` и кладёт в Kubernetes `Secret`, откуда их читают все реплики Traefik.
 - **Опционально:** если когда-нибудь понадобится Hetzner Load Balancer (`LB11`), в `providers/hetzner/terraform.tfvars` достаточно включить `create_load_balancer = true`.
 - **Если переезжаешь на хостера без Private Network:** в `inventory.yml` выставляешь `cilium_wireguard_encryption: true` — **Cilium** сам прозрачно шифрует весь меж-нодовый трафик через WireGuard (`51871/udp`).
@@ -210,9 +211,9 @@ kubectl get nodes -o wide
 ## Общие HA Базы данных (`namespace: databases`)
 
 Слой [`platform/databases/`](platform/databases/) разворачивает один отказоустойчивый пул БД на весь кластер:
-- **3× CloudNativePG PostgreSQL 18.1 (`main-pg`)** — SYNC `ANY 1` (RPO=0) на выделенных `role=postgres` нодах, локальный NVMe + декларативные роли и базы (`owner`, `lexot`) + готовый блок `barmanObjectStore` / `ScheduledBackup` в S3.
-- **3× PgDog (`pgdog.databases.svc:6432`)** — общий пулер на воркерах (`trafficDistribution: PreferSameNode`), отдельные лимиты `pool_size` на каждую БД и опциональный Read/Write split.
-- **2× ClickHouse Active-Active (`main-ch`) + 3× ClickHouse Keeper (`main-chk`)** — 0 секунд простоя при падении любой ноды, нативная привязка `zookeeper.keeper.name: main-chk`, PDB на оба кластера, встроенный `default` user закрыт на `127.0.0.1`/`::1`.
+- **3× CloudNativePG PostgreSQL 18.1 (`main-pg`)** — SYNC `ANY 1` (RPO=0) на выделенных `role=db` нодах (`3× CX33`, 4 vCPU / 8 GB / 80 GB NVMe), декларативные роли и базы (`owner`, `lexot`) + готовый блок `barmanObjectStore` / `ScheduledBackup` в S3.
+- **PgDog `DaemonSet` (`pgdog.databases.svc:6432`)** — по 1 поду на каждом воркере (`trafficDistribution: PreferSameNode`), масштабируется автоматически при добавлении воркеров, не мешает `drain` и не тратит RAM на `db`-нодах.
+- **2× ClickHouse Active-Active (`main-ch`) + 3× ClickHouse Keeper (`main-chk`)** — на тех же `3× role=db` нодах, 0 секунд простоя при падении любой ноды, нативная привязка `zookeeper.keeper.name: main-chk`, PDB на оба кластера, встроенный `default` user закрыт на `127.0.0.1`/`::1`.
 
 ### Первичная заливка секретов БД (до синхронизации `databases`)
 ```bash
@@ -272,11 +273,11 @@ make ansible-remove NODE=wk-4
 make tofu-apply
 ```
 
-### Заменить Postgres-ноду без даунтайма (например, переезд `pg-2` на другой тариф)
-1. Добавь новую ноду `pg-4` (`make tofu-apply && make ansible-add NODE=pg-4`).
-2. Если `pg-2` сейчас Primary — сделай плановый switchover (~3 сек).
-3. Удали старый инстанс CNPG (`kubectl cnpg destroy <cluster> 2`) → CNPG сам поднимет реплику на `pg-4` и склонирует базу.
-4. Дождись `3/3 healthy` и удали `pg-2` (`make ansible-remove NODE=pg-2` → убрать из `tfvars` → `make tofu-apply`).
+### Заменить DB-ноду без даунтайма (например, переезд `db-2` на `cx43`)
+1. Добавь новую ноду `db-4` (`make tofu-apply && make ansible-add NODE=db-4`).
+2. Если `db-2` сейчас Primary в Postgres — сделай плановый switchover (~3 сек).
+3. Удали старый инстанс CNPG (`kubectl cnpg destroy main-pg 2`) → CNPG сам поднимет реплику на `db-4` и склонирует базу. Если на `db-2` также был под ClickHouse/Keeper — дождись ресинхронизации реплики на `db-4`.
+4. Дождись `healthy` и удали `db-2` (`make ansible-remove NODE=db-2` → убрать из `tfvars` → `make tofu-apply`).
 
 ### Заменить Control Plane ноду (`cp-2`)
 Меняй **строго по одной ноде**, чтобы в `etcd` всегда оставалось минимум 2 из 3 живых серверов: `make ansible-remove NODE=cp-2` (k3s сам выводит удалённый узел из `etcd`), затем удали `cp-2` и добавь `cp-4`.

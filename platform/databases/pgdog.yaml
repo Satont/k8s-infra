@@ -1,5 +1,9 @@
-# Shared 3x PgDog connection pooler & router in namespace `databases`, scheduled on worker nodes
-# (keeps postgres nodes clean and lets apps hit a local PgDog pod via trafficDistribution: PreferSameNode).
+# Shared PgDog connection pooler & router in namespace `databases`, deployed as a DaemonSet on every worker node.
+# Why DaemonSet on `workers` (and NOT on `db` nodes):
+#   - Automatically scales 1-per-worker as you add/remove workers (no hardcoded replica count).
+#   - Paired with `trafficDistribution: PreferSameNode`, every app hits its local PgDog pod (zero extra network hop).
+#   - `kubectl drain --ignore-daemonsets` never deadlocks on a PDB during 2-worker rolling upgrades.
+#   - Keeps dedicated `db` nodes (CX33 8 GB) clean and avoids extra idle PgDog->Postgres pools on nodes with no apps.
 # Prerequisites: create Secret `pgdog-users` containing `users.toml` (see secrets.example.yaml).
 apiVersion: v1
 kind: ConfigMap
@@ -27,19 +31,20 @@ data:
     load_balancing_strategy = "least_active_connections"
 
     # Owner DB (with RW-split across primary + 2 standbys)
+    # Note: total server connections = pool_size * number_of_workers (e.g. 25 * 2 = 50, scales safely to 5+ workers)
     [[databases]]
     name = "owner"
     host = "main-pg-rw"
     port = 5432
     role = "primary"
-    pool_size = 30
+    pool_size = 25
 
     [[databases]]
     name = "owner"
     host = "main-pg-ro"
     port = 5432
     role = "replica"
-    pool_size = 30
+    pool_size = 25
 
     # lexot DB (primary-only by default — zero replication lag surprises; add a replica block anytime)
     [[databases]]
@@ -57,8 +62,8 @@ metadata:
   labels:
     app.kubernetes.io/name: pgdog
 spec:
-  # GA in Kubernetes 1.35+: routes app connections to a PgDog pod on the same node when healthy,
-  # without requiring cloud zone labels (PreferClose was deprecated & required topology.kubernetes.io/zone).
+  # GA in Kubernetes 1.35+: routes app connections to the local PgDog DaemonSet pod on the same worker,
+  # falling back to another worker's PgDog during rolling updates or node issues.
   trafficDistribution: PreferSameNode
   selector:
     app.kubernetes.io/name: pgdog
@@ -70,31 +75,18 @@ spec:
       port: 9090
       targetPort: metrics
 ---
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: pgdog
-  namespace: databases
-spec:
-  minAvailable: 2
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: pgdog
----
 apiVersion: apps/v1
-kind: Deployment
+kind: DaemonSet
 metadata:
   name: pgdog
   namespace: databases
   labels:
     app.kubernetes.io/name: pgdog
 spec:
-  replicas: 3
-  strategy:
+  updateStrategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: pgdog
@@ -103,16 +95,9 @@ spec:
       labels:
         app.kubernetes.io/name: pgdog
     spec:
+      nodeSelector:
+        role: workers
       terminationGracePeriodSeconds: 50
-      affinity:
-        podAntiAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                labelSelector:
-                  matchLabels:
-                    app.kubernetes.io/name: pgdog
-                topologyKey: kubernetes.io/hostname
       containers:
         - name: pgdog
           image: ghcr.io/pgdogdev/pgdog:v0.1.62

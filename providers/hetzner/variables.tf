@@ -79,7 +79,7 @@ variable "node_pools" {
   description = <<-EOT
     Map of node pools keyed by pool name.
     ALWAYS name nodes explicitly (for_each) instead of using numeric counts so removing one node never shifts/recreates others.
-    Supported ansible_group values: "control_plane", "postgres", "workers".
+    Supported ansible_group values: "control_plane", "db", "workers".
   EOT
   type = map(object({
     ansible_group   = string

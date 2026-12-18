@@ -21,58 +21,52 @@ all:
         cp-1:
           ansible_host: 203.0.113.11
           private_ip: 203.0.113.11
-          is_ingress: false
-          k8s_labels: { role: control_plane, node-pool: cp }
+          is_ingress: true
+          k8s_labels: { role: control_plane, node-pool: cp, ingress: "true" }
           k8s_taints: ["node-role.kubernetes.io/control-plane:NoSchedule"]
         cp-2:
           ansible_host: 203.0.113.12
           private_ip: 203.0.113.12
-          is_ingress: false
-          k8s_labels: { role: control_plane, node-pool: cp }
+          is_ingress: true
+          k8s_labels: { role: control_plane, node-pool: cp, ingress: "true" }
           k8s_taints: ["node-role.kubernetes.io/control-plane:NoSchedule"]
         cp-3:
           ansible_host: 203.0.113.13
           private_ip: 203.0.113.13
-          is_ingress: false
-          k8s_labels: { role: control_plane, node-pool: cp }
+          is_ingress: true
+          k8s_labels: { role: control_plane, node-pool: cp, ingress: "true" }
           k8s_taints: ["node-role.kubernetes.io/control-plane:NoSchedule"]
-    postgres:
+    db:
       hosts:
-        pg-1:
+        db-1:
           ansible_host: 203.0.113.21
           private_ip: 203.0.113.21
           is_ingress: false
-          k8s_labels: { role: postgres, node-pool: postgres }
-          k8s_taints: ["dedicated=postgres:NoSchedule"]
-        pg-2:
+          k8s_labels: { role: db, node-pool: db }
+          k8s_taints: ["dedicated=db:NoSchedule"]
+        db-2:
           ansible_host: 203.0.113.22
           private_ip: 203.0.113.22
           is_ingress: false
-          k8s_labels: { role: postgres, node-pool: postgres }
-          k8s_taints: ["dedicated=postgres:NoSchedule"]
-        pg-3:
+          k8s_labels: { role: db, node-pool: db }
+          k8s_taints: ["dedicated=db:NoSchedule"]
+        db-3:
           ansible_host: 203.0.113.23
           private_ip: 203.0.113.23
           is_ingress: false
-          k8s_labels: { role: postgres, node-pool: postgres }
-          k8s_taints: ["dedicated=postgres:NoSchedule"]
+          k8s_labels: { role: db, node-pool: db }
+          k8s_taints: ["dedicated=db:NoSchedule"]
     workers:
       hosts:
         wk-1:
           ansible_host: 203.0.113.31
           private_ip: 203.0.113.31
-          is_ingress: true
-          k8s_labels: { role: workers, node-pool: workers, ingress: "true" }
+          is_ingress: false
+          k8s_labels: { role: workers, node-pool: workers }
           k8s_taints: []
         wk-2:
           ansible_host: 203.0.113.32
           private_ip: 203.0.113.32
-          is_ingress: true
-          k8s_labels: { role: workers, node-pool: workers, ingress: "true" }
-          k8s_taints: []
-        wk-3:
-          ansible_host: 203.0.113.33
-          private_ip: 203.0.113.33
-          is_ingress: true
-          k8s_labels: { role: workers, node-pool: workers, ingress: "true" }
+          is_ingress: false
+          k8s_labels: { role: workers, node-pool: workers }
           k8s_taints: []

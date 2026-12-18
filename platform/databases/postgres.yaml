@@ -1,4 +1,5 @@
-# Shared 3-node CloudNativePG PostgreSQL 18.1 cluster (SYNC RPO=0) on dedicated postgres nodes.
+# Shared 3-node CloudNativePG PostgreSQL 18.1 cluster (SYNC RPO=0) on dedicated db nodes.
+# Co-located with ClickHouse + Keeper on 3x CX33 (4 vCPU / 8 GB RAM / 80 GB NVMe).
 # One cluster serves multiple projects via declarative managed.roles + Database CRDs (postgres-databases.yaml).
 # Prerequisites: create Secrets `pg-role-owner` and `pg-role-lexot` (see secrets.example.yaml).
 apiVersion: postgresql.cnpg.io/v1
@@ -17,11 +18,11 @@ spec:
     podAntiAffinityType: required
     topologyKey: kubernetes.io/hostname
     nodeSelector:
-      role: postgres
+      role: db
     tolerations:
       - key: dedicated
         operator: Equal
-        value: postgres
+        value: db
         effect: NoSchedule
 
   monitoring:
@@ -50,13 +51,14 @@ spec:
     shared_preload_libraries:
       - pg_stat_statements
     parameters:
-      # Tuned for 4 vCPU / 8 GB RAM / Local NVMe (e.g. CX33)
-      shared_buffers: "2GB"
-      effective_cache_size: "5GB"
-      work_mem: "16MB"
-      maintenance_work_mem: "512MB"
+      # Tuned for 4 vCPU / 8 GB RAM / 80 GB NVMe (CX33) shared with ClickHouse + Keeper
+      # (If upgrading db pool to CX43 16 GB, raise shared_buffers to 4GB & limits.memory to 7Gi)
+      shared_buffers: "1536MB"
+      effective_cache_size: "3GB"
+      work_mem: "12MB"
+      maintenance_work_mem: "256MB"
       huge_pages: "off"
-      max_connections: "300"
+      max_connections: "250"
       # NVMe + PostgreSQL 18 AIO
       random_page_cost: "1.1"
       effective_io_concurrency: "200"
@@ -66,7 +68,7 @@ spec:
       wal_compression: "zstd"
       wal_buffers: "32MB"
       min_wal_size: "1GB"
-      max_wal_size: "4GB"
+      max_wal_size: "3GB"
       checkpoint_timeout: "15min"
       checkpoint_completion_target: "0.9"
       bgwriter_delay: "50ms"
@@ -85,7 +87,8 @@ spec:
 
   storage:
     storageClass: local-path
-    size: 40Gi
+    # 30Gi PG + 25Gi ClickHouse + 5Gi Keeper = 60Gi max on 80 GB CX33 NVMe
+    size: 30Gi
 
   # STRONGLY RECOMMENDED for production: continuous WAL archiving + daily basebackups to S3.
   # Uncomment after creating Secret `pg-s3-backup` (see secrets.example.yaml) and add the ScheduledBackup below.
@@ -111,10 +114,10 @@ spec:
   resources:
     requests:
       cpu: 500m
-      memory: 2560Mi
+      memory: 2Gi
     limits:
-      cpu: "3500m"
-      memory: 4608Mi
+      cpu: "2500m"
+      memory: 3584Mi
 # ---
 # # Uncomment alongside spec.backup above for automated daily basebackups (03:00 UTC):
 # apiVersion: postgresql.cnpg.io/v1

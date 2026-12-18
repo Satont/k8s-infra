@@ -40,8 +40,8 @@
       register: _cp_uncordon
       until: _cp_uncordon.rc == 0
 
-- name: Rolling upgrade of worker and postgres agent nodes
-  hosts: workers:postgres
+- name: Rolling upgrade of worker and db agent nodes
+  hosts: workers:db
   serial: 1
   become: true
   vars:
@@ -51,8 +51,8 @@
       delegate_to: "{{ _kubectl_host }}"
       ansible.builtin.command: "kubectl cordon {{ inventory_hostname }}"
 
-    - name: Drain non-postgres node before upgrade
-      when: "'postgres' not in group_names"
+    - name: Drain non-db node before upgrade
+      when: "'db' not in group_names"
       delegate_to: "{{ _kubectl_host }}"
       ansible.builtin.command: >-
         kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data --timeout=300s

@@ -60,7 +60,7 @@
     executable: /bin/bash
   no_log: true
 
-- name: Install k3s (worker & postgres agents)
+- name: Install k3s (worker & db agents)
   when:
     - not k3s_is_server
     - k3s_version not in (k3s_current_ver.stdout | default(''))

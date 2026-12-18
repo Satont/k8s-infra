@@ -20,8 +20,8 @@
   roles:
     - k3s
 
-- name: "4. Join postgres and worker agent nodes"
-  hosts: postgres:workers
+- name: "4. Join db and worker agent nodes"
+  hosts: db:workers
   become: true
   roles:
     - k3s

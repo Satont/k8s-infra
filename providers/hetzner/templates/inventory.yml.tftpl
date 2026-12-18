@@ -18,10 +18,10 @@ all:
           k8s_taints: ${jsonencode(n.k8s_taints)}
 %{ endif ~}
 %{ endfor ~}
-    postgres:
+    db:
       hosts:
 %{ for name, n in nodes ~}
-%{ if n.ansible_group == "postgres" ~}
+%{ if n.ansible_group == "db" ~}
         ${name}:
           ansible_host: ${n.ansible_host}
           private_ip: ${n.private_ip}

@@ -11,16 +11,16 @@ spec:
   imageName: ghcr.io/cloudnative-pg/postgresql:18.1-minimal-trixie
   primaryUpdateStrategy: unsupervised
 
-  # Schedule strictly on dedicated tainted postgres nodes, 1 instance per host
+  # Schedule strictly on dedicated tainted db nodes, 1 instance per host
   affinity:
     podAntiAffinityType: required
     topologyKey: kubernetes.io/hostname
     nodeSelector:
-      role: postgres
+      role: db
     tolerations:
       - key: dedicated
         operator: Equal
-        value: postgres
+        value: db
         effect: NoSchedule
 
   bootstrap:

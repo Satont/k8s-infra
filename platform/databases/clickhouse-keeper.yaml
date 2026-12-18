@@ -1,5 +1,5 @@
 # 3-node ClickHouse Keeper (quorum 2/3) coordinating HA replication for main-ch.
-# Lightweight (~100 MiB RAM per pod), runs spread across 3 worker nodes.
+# Lightweight (~100-200 MiB RAM per pod), runs spread across the 3 dedicated `role: db` nodes.
 apiVersion: clickhouse-keeper.altinity.com/v1
 kind: ClickHouseKeeperInstallation
 metadata:
@@ -21,6 +21,13 @@ spec:
     podTemplates:
       - name: keeper-pod
         spec:
+          nodeSelector:
+            role: db
+          tolerations:
+            - key: dedicated
+              operator: Equal
+              value: db
+              effect: NoSchedule
           affinity:
             podAntiAffinity:
               requiredDuringSchedulingIgnoredDuringExecution:
@@ -36,8 +43,8 @@ spec:
                   cpu: 25m
                   memory: 128Mi
                 limits:
-                  cpu: 500m
-                  memory: 512Mi
+                  cpu: 300m
+                  memory: 384Mi
     volumeClaimTemplates:
       - name: keeper-data
         spec:

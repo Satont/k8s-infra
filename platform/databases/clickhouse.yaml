@@ -1,5 +1,6 @@
 # Shared HA ClickHouse cluster: 1 shard x 2 Active-Active replicas coordinated by main-chk.
-# Survives loss of any single worker node with 0s downtime for ReplicatedMergeTree tables.
+# Scheduled on dedicated `role: db` nodes alongside CNPG Postgres & ClickHouse Keeper (tuned for CX33 8 GB / 80 GB).
+# Survives loss of any single db node with 0s downtime for ReplicatedMergeTree tables.
 # Prerequisites: create Secret `clickhouse-users` with sha256 password hashes (see secrets.example.yaml).
 apiVersion: clickhouse.altinity.com/v1
 kind: ClickHouseInstallation
@@ -29,9 +30,10 @@ spec:
       metric_log/ttl: event_date + INTERVAL 7 DAY
       asynchronous_metric_log/ttl: event_date + INTERVAL 7 DAY
     profiles:
-      owner_profile/max_memory_usage: 2147483648
+      # Bounded for CX33 (8 GB RAM) co-located with PostgreSQL; raise on CX43 (16 GB)
+      owner_profile/max_memory_usage: 1073741824
       owner_profile/max_execution_time: 60
-      lexot_profile/max_memory_usage: 1073741824
+      lexot_profile/max_memory_usage: 536870912
       lexot_profile/max_execution_time: 30
     users:
       # CRITICAL for multi-tenancy: lock down built-in passwordless `default` user to pod loopback only
@@ -68,6 +70,13 @@ spec:
     podTemplates:
       - name: ch-pod
         spec:
+          nodeSelector:
+            role: db
+          tolerations:
+            - key: dedicated
+              operator: Equal
+              value: db
+              effect: NoSchedule
           affinity:
             podAntiAffinity:
               requiredDuringSchedulingIgnoredDuringExecution:
@@ -81,10 +90,10 @@ spec:
               resources:
                 requests:
                   cpu: 100m
-                  memory: 1Gi
+                  memory: 512Mi
                 limits:
-                  cpu: "2"
-                  memory: 3Gi
+                  cpu: "1500m"
+                  memory: 2Gi
     volumeClaimTemplates:
       - name: ch-data
         spec:
@@ -93,7 +102,7 @@ spec:
             - ReadWriteOnce
           resources:
             requests:
-              storage: 40Gi
+              storage: 25Gi
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
