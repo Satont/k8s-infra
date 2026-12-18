@@ -14,6 +14,9 @@ spec:
     helm:
       releaseName: clickhouse-operator
       valuesObject:
+        # Watch all namespaces (empty [] only watches the operator's own namespace when not in kube-system)
+        watchNamespaces:
+          - ".*"
         metrics:
           enabled: true
         operator:
