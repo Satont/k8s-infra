@@ -25,10 +25,10 @@ spec:
     settings:
       default_replica_path: /clickhouse/tables/{uuid}/{shard}
       default_replica_name: "{replica}"
-      # Keep system log tables bounded so disk doesn't grow silently
-      query_log/ttl: event_date + INTERVAL 7 DAY
-      metric_log/ttl: event_date + INTERVAL 7 DAY
-      asynchronous_metric_log/ttl: event_date + INTERVAL 7 DAY
+      # Keep system log tables bounded so disk doesn't grow silently (ClickHouse 26+: TTL must be inside `engine`)
+      query_log/engine: "ENGINE = MergeTree PARTITION BY toYYYYMM(event_date) ORDER BY (event_date, event_time) TTL event_date + INTERVAL 7 DAY"
+      metric_log/engine: "ENGINE = MergeTree PARTITION BY toYYYYMM(event_date) ORDER BY (event_date, event_time) TTL event_date + INTERVAL 7 DAY"
+      asynchronous_metric_log/engine: "ENGINE = MergeTree PARTITION BY toYYYYMM(event_date) ORDER BY (event_date, event_time) TTL event_date + INTERVAL 7 DAY"
     profiles:
       # Bounded for CX33 (8 GB RAM) co-located with PostgreSQL; raise on CX43 (16 GB)
       owner_profile/max_memory_usage: 1073741824
