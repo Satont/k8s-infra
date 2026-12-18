@@ -72,6 +72,17 @@ spec:
         - "::/0"
       lexot/allow_databases/database:
         - lexot
+      twir/password_sha256_hex:
+        valueFrom:
+          secretKeyRef:
+            name: clickhouse-users
+            key: twir_password_sha256
+      twir/profile: owner_profile
+      twir/networks/ip:
+        - "0.0.0.0/0"
+        - "::/0"
+      twir/allow_databases/database:
+        - twir
   defaults:
     templates:
       podTemplate: ch-pod
@@ -97,7 +108,7 @@ spec:
                   topologyKey: kubernetes.io/hostname
           containers:
             - name: clickhouse
-              image: clickhouse/clickhouse-server:26.3-alpine
+              image: clickhouse/clickhouse-server:26.7-alpine
               resources:
                 requests:
                   cpu: 100m

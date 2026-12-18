@@ -19,7 +19,8 @@ spec:
   destinations:
     - server: https://kubernetes.default.svc
       namespace: owner
-    # Add additional namespaces here as needed (e.g. "app-*")
+    - server: https://kubernetes.default.svc
+      namespace: twir
   clusterResourceWhitelist:
     - group: "*"
       kind: "*"
