@@ -57,15 +57,15 @@ spec:
       owner_profile/max_memory_usage: 1073741824
       owner_profile/max_execution_time: 60
       # Twir profile: server-side async_insert batching to coalesce small ReplicatedMergeTree inserts.
-      # Keep busy_timeout_min_ms low (15ms) while clients still send wait_for_async_insert=1;
-      # once clients defer wait_for_async_insert to the server profile (0), inserts return in ~1-2ms.
+      # Use adaptive busy timeout capped at 50ms so legacy clients passing wait_for_async_insert=1 stay fast (~20-35ms),
+      # while clients deferring wait_for_async_insert to this profile (0) return in ~1-2ms.
       twir_profile/max_memory_usage: 1073741824
       twir_profile/max_execution_time: 60
       twir_profile/async_insert: 1
       twir_profile/wait_for_async_insert: 0
-      twir_profile/async_insert_busy_timeout_ms: 200
-      twir_profile/async_insert_busy_timeout_min_ms: 15
-      twir_profile/async_insert_busy_timeout_max_ms: 200
+      twir_profile/async_insert_use_adaptive_busy_timeout: 1
+      twir_profile/async_insert_busy_timeout_min_ms: 10
+      twir_profile/async_insert_busy_timeout_max_ms: 50
       twir_profile/async_insert_max_data_size: 10485760
       lexot_profile/max_memory_usage: 536870912
       lexot_profile/max_execution_time: 30
