@@ -23,6 +23,7 @@ spec:
           type: RollingUpdate
           rollingUpdate:
             maxUnavailable: 1
+            maxSurge: 0
         # Schedule strictly on ingress-designated nodes (workers or CP — controlled via inventory `ingress: true`)
         nodeSelector:
           ingress: "true"
