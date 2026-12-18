@@ -12,10 +12,10 @@ data:
     Runs as a DaemonSet on all control-plane nodes (`cp-1..3`) that have nftables MASQUERADE
     enabled. Uses Kubernetes `coordination.k8s.io/v1` Lease leader election with an internet
     egress pre-check:
-      - Only nodes with working internet egress acquire/renew the Lease.
-      - The active Lease leader ensures the Hetzner Private Network `0.0.0.0/0` route points
-        to its own private IP (`status.hostIP`).
-      - On SIGTERM or egress loss, the leader steps down immediately for near-instant failover.
+      - Main thread exclusively maintains the Lease (never blocks on Hetzner API calls).
+      - Reconciler thread ensures the Hetzner Private Network `0.0.0.0/0` route points to
+        the active leader's own private IP (`status.hostIP`).
+      - On SIGTERM or egress loss, the leader releases the Lease immediately.
     """
 
     from __future__ import annotations
@@ -71,11 +71,29 @@ data:
     ]
 
     STOP_EVENT = threading.Event()
+    RECONCILE_WAKE = threading.Event()
+    LEADER_LOCK = threading.Lock()
+    IS_LEADER = False
+
+
+    def set_leader(val: bool) -> None:
+        global IS_LEADER
+        with LEADER_LOCK:
+            prev = IS_LEADER
+            IS_LEADER = val
+        if val and not prev:
+            RECONCILE_WAKE.set()
+
+
+    def get_leader() -> bool:
+        with LEADER_LOCK:
+            return IS_LEADER
 
 
     def _handle_signal(signum: int, _frame: object) -> None:
         log.info("Received signal %s, initiating graceful step-down", signum)
         STOP_EVENT.set()
+        RECONCILE_WAKE.set()
 
 
     signal.signal(signal.SIGTERM, _handle_signal)
@@ -223,9 +241,11 @@ data:
                     return net
             raise RuntimeError(f"Hetzner network {name!r} not found")
 
-        def wait_action(self, action_id: int, timeout: float = 20.0) -> None:
+        def wait_action(self, action_id: int, timeout: float = 45.0) -> None:
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
+                if STOP_EVENT.is_set():
+                    return
                 code, data = self._req("GET", f"/actions/{action_id}")
                 if code != 200:
                     raise RuntimeError(f"Hetzner GET /actions/{action_id} failed: HTTP {code}")
@@ -235,7 +255,7 @@ data:
                     return
                 if status == "error":
                     raise RuntimeError(f"Hetzner action {action_id} failed: {action.get('error')}")
-                time.sleep(0.5)
+                STOP_EVENT.wait(0.5)
             raise RuntimeError(f"Timed out waiting for Hetzner action {action_id}")
 
         def ensure_nat_route(self, network_name: str, destination: str, target_gateway: str) -> bool:
@@ -246,8 +266,13 @@ data:
             if len(routes) == 1 and routes[0].get("gateway") == target_gateway:
                 return False
 
+            if not get_leader():
+                return False
+
             old_gateways = [r.get("gateway") for r in routes if r.get("gateway") != target_gateway]
             for old_gw in old_gateways:
+                if not get_leader():
+                    return False
                 code, data = self._req(
                     "POST",
                     f"/networks/{net_id}/actions/delete_route",
@@ -258,12 +283,19 @@ data:
                     if action_id:
                         self.wait_action(action_id)
                 elif code in (404, 422):
-                    # Route may have already been removed in a concurrent update
-                    log.warning("delete_route %s via %s returned HTTP %s (%s), continuing", destination, old_gw, code, data.get("error", {}).get("code"))
+                    log.warning(
+                        "delete_route %s via %s returned HTTP %s (%s), continuing",
+                        destination,
+                        old_gw,
+                        code,
+                        data.get("error", {}).get("code"),
+                    )
                 else:
                     raise RuntimeError(f"delete_route failed: HTTP {code} {data}")
 
-            # Re-check whether target route already exists before adding
+            if not get_leader():
+                return False
+
             if not any(r.get("gateway") == target_gateway for r in routes):
                 code, data = self._req(
                     "POST",
@@ -275,7 +307,6 @@ data:
                     if action_id:
                         self.wait_action(action_id)
                 elif code == 422:
-                    # Re-verify state in case of race
                     verify = self.get_network(network_name)
                     if not any(
                         r.get("destination") == destination and r.get("gateway") == target_gateway
@@ -297,13 +328,44 @@ data:
             return True
 
 
+    def reconciler_loop(hcloud: HCloudClient) -> None:
+        verified_logged = False
+        while not STOP_EVENT.is_set():
+            if not get_leader():
+                verified_logged = False
+                RECONCILE_WAKE.wait(timeout=RECONCILE_INTERVAL)
+                RECONCILE_WAKE.clear()
+                continue
+
+            RECONCILE_WAKE.clear()
+            try:
+                changed = hcloud.ensure_nat_route(HCLOUD_NETWORK_NAME, ROUTE_DESTINATION, NODE_IP)
+                if not changed and not verified_logged and get_leader():
+                    log.info(
+                        "Verified Hetzner route %s on %s already points to %s (node=%s)",
+                        ROUTE_DESTINATION,
+                        HCLOUD_NETWORK_NAME,
+                        NODE_IP,
+                        NODE_NAME,
+                    )
+                if get_leader():
+                    verified_logged = True
+                wait_for = RECONCILE_INTERVAL
+            except Exception as exc:
+                log.error("Hetzner route reconciliation error: %s", exc)
+                wait_for = 5.0
+
+            RECONCILE_WAKE.wait(timeout=wait_for)
+
+
     def main() -> int:
         k8s = K8sLeaseClient()
         hcloud = HCloudClient(HCLOUD_TOKEN)
 
-        is_leader = False
+        reconciler = threading.Thread(target=reconciler_loop, args=(hcloud,), name="hcloud-reconciler", daemon=True)
+        reconciler.start()
+
         last_renew_mono = 0.0
-        next_reconcile_mono = 0.0
         egress_down_logged = False
 
         log.info(
@@ -325,12 +387,12 @@ data:
                     if not egress_down_logged:
                         log.warning("Internet egress check failed on %s; refusing/stepping down from Lease", NODE_NAME)
                         egress_down_logged = True
-                    if is_leader:
+                    if get_leader():
+                        set_leader(False)
                         try:
                             k8s.release_lease()
                         except Exception as exc:
                             log.warning("Failed to release Lease during egress outage: %s", exc)
-                        is_leader = False
                     STOP_EVENT.wait(RETRY_PERIOD)
                     continue
 
@@ -346,12 +408,11 @@ data:
                     if code == 404:
                         rc, _ = k8s.create_lease(now)
                         if rc in (200, 201):
-                            is_leader = True
                             last_renew_mono = now_mono
-                            next_reconcile_mono = 0.0
                             log.info("Acquired new Lease %s as %s", LEASE_NAME, HOLDER_IDENTITY)
+                            set_leader(True)
                         elif rc == 409:
-                            is_leader = False
+                            set_leader(False)
                         else:
                             log.warning("Create Lease failed: HTTP %s", rc)
                     elif code == 200:
@@ -366,13 +427,12 @@ data:
                             lease["spec"] = spec
                             rc, _ = k8s.update_lease(lease)
                             if rc == 200:
-                                if not is_leader:
+                                if not get_leader():
                                     log.info("Resumed leadership of Lease %s as %s", LEASE_NAME, HOLDER_IDENTITY)
-                                    next_reconcile_mono = 0.0
-                                is_leader = True
                                 last_renew_mono = now_mono
+                                set_leader(True)
                             elif rc == 409:
-                                is_leader = False
+                                set_leader(False)
                                 log.info("Lost Lease %s due to conflict", LEASE_NAME)
                             else:
                                 log.warning("Renew Lease failed: HTTP %s", rc)
@@ -393,9 +453,7 @@ data:
                                 lease["spec"] = spec
                                 rc, _ = k8s.update_lease(lease)
                                 if rc == 200:
-                                    is_leader = True
                                     last_renew_mono = now_mono
-                                    next_reconcile_mono = 0.0
                                     log.info(
                                         "Took over Lease %s from %s as %s (transitions=%s)",
                                         LEASE_NAME,
@@ -403,42 +461,29 @@ data:
                                         HOLDER_IDENTITY,
                                         transitions,
                                     )
+                                    set_leader(True)
                                 elif rc == 409:
-                                    is_leader = False
+                                    set_leader(False)
                                 else:
                                     log.warning("Takeover Lease failed: HTTP %s", rc)
                             else:
-                                if is_leader:
+                                if get_leader():
                                     log.info("Lease %s is now held by %s; stepping down locally", LEASE_NAME, holder)
-                                is_leader = False
+                                set_leader(False)
                     else:
                         log.warning("GET Lease returned HTTP %s", code)
                 except Exception as exc:
                     log.warning("Lease loop error: %s", exc)
 
-                if is_leader and (time.monotonic() - last_renew_mono) > RENEW_DEADLINE:
+                if get_leader() and (time.monotonic() - last_renew_mono) > RENEW_DEADLINE:
                     log.warning("Exceeded renew deadline (%ss); clearing local leader flag", RENEW_DEADLINE)
-                    is_leader = False
-
-                if is_leader and time.monotonic() >= next_reconcile_mono:
-                    try:
-                        changed = hcloud.ensure_nat_route(HCLOUD_NETWORK_NAME, ROUTE_DESTINATION, NODE_IP)
-                        if not changed and next_reconcile_mono == 0.0:
-                            log.info(
-                                "Verified Hetzner route %s on %s already points to %s (node=%s)",
-                                ROUTE_DESTINATION,
-                                HCLOUD_NETWORK_NAME,
-                                NODE_IP,
-                                NODE_NAME,
-                            )
-                        next_reconcile_mono = time.monotonic() + RECONCILE_INTERVAL
-                    except Exception as exc:
-                        log.error("Hetzner route reconciliation error: %s", exc)
-                        next_reconcile_mono = time.monotonic() + 5.0
+                    set_leader(False)
 
                 STOP_EVENT.wait(RETRY_PERIOD)
         finally:
-            if is_leader:
+            was_leader = get_leader()
+            set_leader(False)
+            if was_leader:
                 try:
                     k8s.release_lease()
                 except Exception as exc:
