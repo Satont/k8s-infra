@@ -14,6 +14,7 @@ metadata:
     app.kubernetes.io/part-of: argocd
 data:
   url: https://argocd.twir.app
+  exec.enabled: "true"
 
   # Local accounts (apiKey allows CI/CLI tokens, login allows UI access)
   accounts.satont: apiKey, login

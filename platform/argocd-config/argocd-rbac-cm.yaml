@@ -28,6 +28,6 @@ data:
     p, role:tenant-lexot, repositories, get, *, allow
     # Optional: allow adding their own private Git repos in Argo CD UI:
     # p, role:tenant-lexot, repositories, create, *, allow
-    # Optional: allow exec into pods inside their own apps:
-    # p, role:tenant-lexot, exec, create, tenant-lexot/*, allow
+    # Allow interactive terminal exec strictly inside pods of tenant-lexot apps (ns `lexot`)
+    p, role:tenant-lexot, exec, create, tenant-lexot/*, allow
     g, lexot, role:tenant-lexot
