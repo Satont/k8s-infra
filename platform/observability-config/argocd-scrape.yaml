@@ -11,6 +11,11 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/part-of: argocd
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values:
+          - argocd-dex-server
   endpoints:
     - port: metrics
       path: /metrics
