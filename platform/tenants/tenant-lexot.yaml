@@ -152,6 +152,20 @@ spec:
           port: 8123
         - protocol: TCP
           port: 9000
+    # Shared Traefik ingress entrypoints (web:8000 / websecure:8443) so lexot's cloudflared can
+    # route all hostnames/paths to `http://traefik.traefik.svc:80` with a single tunnel rule.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 8443
     # Public IPv4 internet (blocks RFC1918 cluster/private CIDRs, cloud metadata 169.254.0.0/16, and Tailscale 100.64.0.0/10)
     - to:
         - ipBlock:
