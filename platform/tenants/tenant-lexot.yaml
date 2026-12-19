@@ -22,8 +22,8 @@ spec:
   hard:
     requests.cpu: "2"
     requests.memory: 4Gi
-    limits.cpu: "4"
-    limits.memory: 6Gi
+    limits.cpu: "6"
+    limits.memory: 8Gi
     pods: "30"
     persistentvolumeclaims: "5"
     services.nodeports: "0"
@@ -54,6 +54,7 @@ spec:
   # Restrict to lexot's GitHub/GitLab repositories
   sourceRepos:
     - "https://github.com/lexot/*"
+    - "https://github.com/le-xot/*"
   destinations:
     - server: https://kubernetes.default.svc
       namespace: lexot

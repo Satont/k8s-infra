@@ -22,3 +22,4 @@ resources:
   - alloy.yaml
   - databases.yaml
   - twirchat.yaml
+  - games-movies-database.yaml

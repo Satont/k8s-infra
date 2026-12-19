@@ -1,0 +1,26 @@
+# lexot's Games & Movies Database (`le-xot.dev`), deployed from the `production` GitOps branch
+# of https://github.com/le-xot/games-movies-database (updated automatically by GitHub Actions).
+# Strictly scoped to AppProject `tenant-lexot` and namespace `lexot`.
+# Prerequisite out-of-band Secrets in namespace `lexot`: `gmd-env`, `gmd-cloudflared`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: games-movies-database
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: tenant-lexot
+  source:
+    repoURL: https://github.com/le-xot/games-movies-database.git
+    targetRevision: production
+    path: deploy/kubernetes
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lexot
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
