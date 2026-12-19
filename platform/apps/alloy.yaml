@@ -126,7 +126,7 @@ spec:
 
                 stage.template {
                   source   = "detected_level"
-                  template = `{{ $level := ToLower (printf "%v" (or .json_level .twir_level .warp_level .glog_level .plaintext_level "unknown")) }}{{ if or (eq $level "10") (eq $level "trc") }}trace{{ else if or (eq $level "20") (eq $level "dbg") }}debug{{ else if or (eq $level "30") (eq $level "inf") (eq $level "i") }}info{{ else if or (eq $level "40") (eq $level "warning") (eq $level "wrn") (eq $level "w") }}warn{{ else if or (eq $level "50") (eq $level "err") (eq $level "e") }}error{{ else if or (eq $level "60") (eq $level "panic") (eq $level "f") }}fatal{{ else if or (eq $level "trace") (eq $level "debug") (eq $level "info") (eq $level "warn") (eq $level "error") (eq $level "critical") (eq $level "fatal") }}{{ $level }}{{ else }}unknown{{ end }}`
+                  template = `{{ `{{ $level := ToLower (printf "%v" (or .json_level .twir_level .warp_level .glog_level .plaintext_level "unknown")) }}{{ if or (eq $level "10") (eq $level "trc") }}trace{{ else if or (eq $level "20") (eq $level "dbg") }}debug{{ else if or (eq $level "30") (eq $level "inf") (eq $level "i") }}info{{ else if or (eq $level "40") (eq $level "warning") (eq $level "wrn") (eq $level "w") }}warn{{ else if or (eq $level "50") (eq $level "err") (eq $level "e") }}error{{ else if or (eq $level "60") (eq $level "panic") (eq $level "f") }}fatal{{ else if or (eq $level "trace") (eq $level "debug") (eq $level "info") (eq $level "warn") (eq $level "error") (eq $level "critical") (eq $level "fatal") }}{{ $level }}{{ else }}unknown{{ end }}` }}`
                 }
 
                 stage.labels {
