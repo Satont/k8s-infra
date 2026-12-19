@@ -5,3 +5,4 @@ resources:
   - tenant-owner.yaml
   - tenant-lexot.yaml
   - tenant-lexot-admission.yaml
+  - tenant-lexot-egress.yaml
