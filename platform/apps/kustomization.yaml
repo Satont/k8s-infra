@@ -21,3 +21,4 @@ resources:
   - observability-config.yaml
   - alloy.yaml
   - databases.yaml
+  - twirchat.yaml

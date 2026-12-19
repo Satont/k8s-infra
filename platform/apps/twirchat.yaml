@@ -1,0 +1,26 @@
+# TwirChat hosted backend (`chat.twir.app`), deployed from the `production` GitOps branch
+# of https://github.com/Satont/twirchat (updated automatically by GitHub Actions on release).
+# Prerequisite out-of-band Secret: `twirchat/twirchat-env`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: twirchat
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: tenant-owner
+  source:
+    repoURL: https://github.com/Satont/twirchat.git
+    targetRevision: production
+    path: deploy/kubernetes
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: twirchat
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

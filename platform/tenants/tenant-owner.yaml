@@ -21,6 +21,8 @@ spec:
       namespace: owner
     - server: https://kubernetes.default.svc
       namespace: twir
+    - server: https://kubernetes.default.svc
+      namespace: twirchat
   clusterResourceWhitelist:
     - group: "*"
       kind: "*"

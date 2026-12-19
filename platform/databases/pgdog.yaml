@@ -68,6 +68,14 @@ data:
     port = 5432
     role = "replica"
     pool_size = 35
+
+    # TwirChat backend DB (single-replica hosted backend, primary-only)
+    [[databases]]
+    name = "twirchat"
+    host = "main-pg-rw"
+    port = 5432
+    role = "primary"
+    pool_size = 10
 ---
 apiVersion: v1
 kind: Service
