@@ -4,3 +4,4 @@ kind: Kustomization
 resources:
   - tenant-owner.yaml
   - tenant-lexot.yaml
+  - tenant-lexot-admission.yaml

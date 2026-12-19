@@ -26,6 +26,8 @@ spec:
     limits.memory: 6Gi
     pods: "30"
     persistentvolumeclaims: "5"
+    services.nodeports: "0"
+    services.loadbalancers: "0"
 ---
 apiVersion: v1
 kind: LimitRange
@@ -65,7 +67,8 @@ spec:
       kind: LimitRange
     - group: networking.k8s.io
       kind: NetworkPolicy
-  # Allow standard workloads + Traefik IngressRoutes + cert-manager Certificates + CNPG Clusters inside ns "lexot"
+  # Allow standard workloads + scoped Traefik & cert-manager CRDs + CNPG Clusters inside ns "lexot"
+  # (Excludes cluster-impacting Traefik CRDs like TLSStore/TLSOption/IngressRouteTCP/IngressRouteUDP)
   namespaceResourceWhitelist:
     - group: ""
       kind: "*"
@@ -74,13 +77,19 @@ spec:
     - group: batch
       kind: "*"
     - group: networking.k8s.io
-      kind: "*"
+      kind: Ingress
     - group: policy
       kind: "*"
     - group: traefik.io
-      kind: "*"
+      kind: IngressRoute
+    - group: traefik.io
+      kind: Middleware
+    - group: traefik.io
+      kind: ServersTransport
     - group: cert-manager.io
-      kind: "*"
+      kind: Certificate
+    - group: cert-manager.io
+      kind: Issuer
     - group: postgresql.cnpg.io
       kind: "*"
 ---
