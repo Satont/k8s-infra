@@ -1,0 +1,533 @@
+{
+  "uid": "platform-logs",
+  "title": "Cluster Logs",
+  "description": "Container logs across k3s pods (VictoriaLogs, collected by Alloy). Filter by namespace, workload, pod, container, level, case-insensitive substring (Search) or RE2 (Regex).",
+  "tags": [
+    "platform",
+    "kubernetes",
+    "logs",
+    "victorialogs"
+  ],
+  "schemaVersion": 41,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "links": [],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "namespace",
+        "label": "Namespace",
+        "description": "Kubernetes namespace",
+        "type": "query",
+        "datasource": {
+          "type": "victoriametrics-logs-datasource",
+          "uid": "victorialogs"
+        },
+        "query": {
+          "type": "fieldValue",
+          "field": "namespace",
+          "query": "*",
+          "limit": 10000
+        },
+        "definition": "* | field_values namespace",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".+",
+        "refresh": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "twir"
+          ],
+          "value": [
+            "twir"
+          ]
+        },
+        "options": []
+      },
+      {
+        "name": "workload",
+        "label": "Workload",
+        "description": "Deployment / StatefulSet / DaemonSet / (Cron)Job",
+        "type": "query",
+        "datasource": {
+          "type": "victoriametrics-logs-datasource",
+          "uid": "victorialogs"
+        },
+        "query": {
+          "type": "fieldValue",
+          "field": "workload",
+          "query": "_stream:{namespace=~\"${namespace:regex}\"}",
+          "limit": 10000
+        },
+        "definition": "_stream:{namespace=~\"${namespace:regex}\"} | field_values workload",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".+",
+        "refresh": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      },
+      {
+        "name": "pod",
+        "label": "Pod",
+        "description": "Pod of the selected workloads",
+        "type": "query",
+        "datasource": {
+          "type": "victoriametrics-logs-datasource",
+          "uid": "victorialogs"
+        },
+        "query": {
+          "type": "fieldValue",
+          "field": "pod",
+          "query": "_stream:{namespace=~\"${namespace:regex}\", workload=~\"${workload:regex}\"}",
+          "limit": 10000
+        },
+        "definition": "_stream:{namespace=~\"${namespace:regex}\", workload=~\"${workload:regex}\"} | field_values pod",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".+",
+        "refresh": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      },
+      {
+        "name": "container",
+        "label": "Container",
+        "description": "Container of the selected pods",
+        "type": "query",
+        "datasource": {
+          "type": "victoriametrics-logs-datasource",
+          "uid": "victorialogs"
+        },
+        "query": {
+          "type": "fieldValue",
+          "field": "container",
+          "query": "_stream:{namespace=~\"${namespace:regex}\", workload=~\"${workload:regex}\", pod=~\"${pod:regex}\"}",
+          "limit": 10000
+        },
+        "definition": "_stream:{namespace=~\"${namespace:regex}\", workload=~\"${workload:regex}\", pod=~\"${pod:regex}\"} | field_values container",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".+",
+        "refresh": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      },
+      {
+        "name": "level",
+        "label": "Level",
+        "description": "Level normalized by Alloy; known log formats are reclassified when queried, including historical records",
+        "type": "custom",
+        "query": "fatal,critical,error,warn,info,debug,trace,unknown",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      },
+      {
+        "name": "search",
+        "label": "Search",
+        "description": "Case-insensitive substring, no regex syntax",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": [],
+        "hide": 0
+      },
+      {
+        "name": "regex",
+        "label": "Regex",
+        "description": "RE2 regular expression matched against the whole line, e.g. (?i)timeout|refused",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": [],
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Total logs",
+      "description": "Logs matching the selected filters and time range, including entries not yet loaded in the Logs panel.",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victorialogs"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victorialogs"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "_stream:{namespace=~\"${namespace:regex}\", workload=~\"${workload:regex}\", pod=~\"${pod:regex}\", container=~\"${container:regex}\"} _msg:~`(?i)${search:regex}` _msg:~`$regex` | extract_regexp `^(?:\\x1b\\[[0-9;]*m)*\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:\\x1b\\[[0-9;]*m)*\\s+(?:\\x1b\\[[0-9;]*m)*(?P<parsed_level>INF|WRN|ERR|DBG|TRC)(?:\\x1b\\[[0-9;]*m)*\\s+` | extract_regexp `^[+-]\\d{4} \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} (?:\\x1b\\[[0-9;]*m)*(?P<warp_level>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)(?:\\x1b\\[[0-9;]*m)*\\s+` | extract_regexp `^(?P<glog_level>[IWEF])\\d{4} \\d{2}:\\d{2}:\\d{2}\\.\\d+\\s+\\d+ \\S+:\\d+\\]` | coalesce (parsed_level, warp_level, glog_level, detected_level) default \"unknown\" as detected_level | format '<lc:detected_level>' as detected_level | format if (detected_level:in (inf, i)) 'info' as detected_level | format if (detected_level:in (wrn, w, warning)) 'warn' as detected_level | format if (detected_level:in (err, e)) 'error' as detected_level | format if (detected_level:=dbg) 'debug' as detected_level | format if (detected_level:=trc) 'trace' as detected_level | format if (detected_level:=f) 'fatal' as detected_level | delete parsed_level, warp_level, glog_level | filter detected_level:~\"^(${level:regex})$\" | stats count() as logs",
+          "queryType": "stats"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Log volume by level",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victorialogs"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 10,
+        "x": 4,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "showPoints": "never",
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fatal"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "critical"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "error"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "warn"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "info"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debug"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trace"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "light-blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victorialogs"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "_stream:{namespace=~\"${namespace:regex}\", workload=~\"${workload:regex}\", pod=~\"${pod:regex}\", container=~\"${container:regex}\"} _msg:~`(?i)${search:regex}` _msg:~`$regex` | extract_regexp `^(?:\\x1b\\[[0-9;]*m)*\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:\\x1b\\[[0-9;]*m)*\\s+(?:\\x1b\\[[0-9;]*m)*(?P<parsed_level>INF|WRN|ERR|DBG|TRC)(?:\\x1b\\[[0-9;]*m)*\\s+` | extract_regexp `^[+-]\\d{4} \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} (?:\\x1b\\[[0-9;]*m)*(?P<warp_level>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)(?:\\x1b\\[[0-9;]*m)*\\s+` | extract_regexp `^(?P<glog_level>[IWEF])\\d{4} \\d{2}:\\d{2}:\\d{2}\\.\\d+\\s+\\d+ \\S+:\\d+\\]` | coalesce (parsed_level, warp_level, glog_level, detected_level) default \"unknown\" as detected_level | format '<lc:detected_level>' as detected_level | format if (detected_level:in (inf, i)) 'info' as detected_level | format if (detected_level:in (wrn, w, warning)) 'warn' as detected_level | format if (detected_level:in (err, e)) 'error' as detected_level | format if (detected_level:=dbg) 'debug' as detected_level | format if (detected_level:=trc) 'trace' as detected_level | format if (detected_level:=f) 'fatal' as detected_level | delete parsed_level, warp_level, glog_level | filter detected_level:~\"^(${level:regex})$\" | stats by (detected_level) count() as logs",
+          "queryType": "statsRange",
+          "legendFormat": "{{detected_level}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Log volume by pod",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victorialogs"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 10,
+        "x": 14,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "showPoints": "never",
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victorialogs"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "_stream:{namespace=~\"${namespace:regex}\", workload=~\"${workload:regex}\", pod=~\"${pod:regex}\", container=~\"${container:regex}\"} _msg:~`(?i)${search:regex}` _msg:~`$regex` | extract_regexp `^(?:\\x1b\\[[0-9;]*m)*\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:\\x1b\\[[0-9;]*m)*\\s+(?:\\x1b\\[[0-9;]*m)*(?P<parsed_level>INF|WRN|ERR|DBG|TRC)(?:\\x1b\\[[0-9;]*m)*\\s+` | extract_regexp `^[+-]\\d{4} \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} (?:\\x1b\\[[0-9;]*m)*(?P<warp_level>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)(?:\\x1b\\[[0-9;]*m)*\\s+` | extract_regexp `^(?P<glog_level>[IWEF])\\d{4} \\d{2}:\\d{2}:\\d{2}\\.\\d+\\s+\\d+ \\S+:\\d+\\]` | coalesce (parsed_level, warp_level, glog_level, detected_level) default \"unknown\" as detected_level | format '<lc:detected_level>' as detected_level | format if (detected_level:in (inf, i)) 'info' as detected_level | format if (detected_level:in (wrn, w, warning)) 'warn' as detected_level | format if (detected_level:in (err, e)) 'error' as detected_level | format if (detected_level:=dbg) 'debug' as detected_level | format if (detected_level:=trc) 'trace' as detected_level | format if (detected_level:=f) 'fatal' as detected_level | delete parsed_level, warp_level, glog_level | filter detected_level:~\"^(${level:regex})$\" | stats by (pod) count() as logs",
+          "queryType": "statsRange",
+          "legendFormat": "{{pod}}"
+        }
+      ]
+    },
+    {
+      "type": "logs",
+      "title": "Logs",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victorialogs"
+      },
+      "gridPos": {
+        "h": 24,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "enableInfiniteScrolling": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victorialogs"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "_stream:{namespace=~\"${namespace:regex}\", workload=~\"${workload:regex}\", pod=~\"${pod:regex}\", container=~\"${container:regex}\"} _msg:~`(?i)${search:regex}` _msg:~`$regex` | extract_regexp `^(?:\\x1b\\[[0-9;]*m)*\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:\\x1b\\[[0-9;]*m)*\\s+(?:\\x1b\\[[0-9;]*m)*(?P<parsed_level>INF|WRN|ERR|DBG|TRC)(?:\\x1b\\[[0-9;]*m)*\\s+` | extract_regexp `^[+-]\\d{4} \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} (?:\\x1b\\[[0-9;]*m)*(?P<warp_level>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)(?:\\x1b\\[[0-9;]*m)*\\s+` | extract_regexp `^(?P<glog_level>[IWEF])\\d{4} \\d{2}:\\d{2}:\\d{2}\\.\\d+\\s+\\d+ \\S+:\\d+\\]` | coalesce (parsed_level, warp_level, glog_level, detected_level) default \"unknown\" as detected_level | format '<lc:detected_level>' as detected_level | format if (detected_level:in (inf, i)) 'info' as detected_level | format if (detected_level:in (wrn, w, warning)) 'warn' as detected_level | format if (detected_level:in (err, e)) 'error' as detected_level | format if (detected_level:=dbg) 'debug' as detected_level | format if (detected_level:=trc) 'trace' as detected_level | format if (detected_level:=f) 'fatal' as detected_level | delete parsed_level, warp_level, glog_level | filter detected_level:~\"^(${level:regex})$\"",
+          "queryType": "instant",
+          "maxLines": 1000,
+          "direction": "desc"
+        }
+      ]
+    }
+  ]
+}
