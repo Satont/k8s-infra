@@ -25,7 +25,7 @@ spec:
     spec:
       priorityClassName: platform-default
       nodeSelector:
-        role: worker
+        role: workers
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
