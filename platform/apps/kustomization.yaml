@@ -21,6 +21,7 @@ resources:
   - victoria-metrics.yaml
   - observability-config.yaml
   - alloy.yaml
+  - registry.yaml
   - databases.yaml
   - twirchat.yaml
   - games-movies-database.yaml

@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zot-config
+  namespace: registry
+data:
+  config.json: |
+    {
+      "distSpecVersion": "1.1.0",
+      "storage": {
+        "rootDirectory": "/var/lib/registry",
+        "dedupe": false,
+        "redirectBlobURL": true,
+        "gc": true,
+        "gcDelay": "1h",
+        "gcInterval": "24h",
+        "storageDriver": {
+          "name": "s3",
+          "region": "auto",
+          "bucket": "twir-registry",
+          "regionendpoint": "https://c1248e56ad68d80d43eef6661ff5491b.r2.cloudflarestorage.com",
+          "rootdirectory": "/zot",
+          "secure": true,
+          "skipverify": false,
+          "forcepathstyle": true
+        },
+        "retention": {
+          "dryRun": false,
+          "delay": "24h",
+          "policies": [
+            {
+              "repoNames": ["**"],
+              "deleteUntagged": true,
+              "keepTags": [
+                {
+                  "patterns": [".*"],
+                  "mostRecentlyPushedCount": 15,
+                  "mostRecentlyPulledCount": 5
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "http": {
+        "address": "0.0.0.0",
+        "port": "5000",
+        "auth": {
+          "htpasswd": {
+            "path": "/etc/zot/auth/htpasswd"
+          }
+        },
+        "accessControl": {
+          "repositories": {
+            "**": {
+              "defaultPolicy": ["read", "create", "update", "delete"]
+            }
+          }
+        }
+      },
+      "extensions": {
+        "metrics": {
+          "enable": true,
+          "prometheus": {
+            "path": "/metrics"
+          }
+        }
+      },
+      "log": {
+        "level": "info"
+      }
+    }
