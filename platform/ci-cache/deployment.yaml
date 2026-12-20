@@ -46,6 +46,8 @@ spec:
               value: /data
             - name: RUSTFS_OBS_LOGGER_LEVEL
               value: warn
+            - name: RUSTFS_OBS_LOG_DIRECTORY
+              value: ""
             - name: RUSTFS_OBS_ENVIRONMENT
               value: production
             - name: RUSTFS_BOOTSTRAP_DIR
@@ -88,6 +90,8 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+            - name: logs
+              mountPath: /logs
             - name: bootstrap
               mountPath: /etc/rustfs/ci-bootstrap
               readOnly: true
@@ -98,6 +102,9 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 128Mi
+        - name: logs
+          emptyDir:
+            sizeLimit: 64Mi
         - name: bootstrap
           configMap:
             name: rustfs-bootstrap
