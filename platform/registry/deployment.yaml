@@ -23,7 +23,7 @@ spec:
       labels:
         app.kubernetes.io/name: zot
     spec:
-      priorityClassName: platform-standard
+      priorityClassName: platform-default
       nodeSelector:
         role: worker
       securityContext:
