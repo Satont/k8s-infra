@@ -66,7 +66,13 @@ data:
           }
         },
         "search": {
-          "enable": true
+          "enable": true,
+          "cve": {
+            "updateInterval": "24h",
+            "trivy": {
+              "dbRepository": "ghcr.io/aquasecurity/trivy-db"
+            }
+          }
         },
         "ui": {
           "enable": true
