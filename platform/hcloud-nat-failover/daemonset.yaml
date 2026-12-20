@@ -23,6 +23,9 @@ spec:
     spec:
       serviceAccountName: hcloud-nat-failover
       priorityClassName: platform-critical
+      # Use the control-plane node's /etc/resolv.conf so api.hetzner.cloud resolves even if
+      # CoreDNS is unavailable; Kubernetes API calls use the KUBERNETES_SERVICE_HOST IP literal.
+      dnsPolicy: Default
       terminationGracePeriodSeconds: 10
       nodeSelector:
         role: control_plane

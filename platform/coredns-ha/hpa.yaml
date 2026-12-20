@@ -1,0 +1,22 @@
+# Ensures CoreDNS runs at least 3 replicas across distinct nodes (k3s's built-in coredns.yaml
+# omits spec.replicas and already sets topologySpreadConstraints by kubernetes.io/hostname).
+# Prevents a single control-plane node outage from taking down cluster-wide DNS.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: coredns
+  namespace: kube-system
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: coredns
+  minReplicas: 3
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
