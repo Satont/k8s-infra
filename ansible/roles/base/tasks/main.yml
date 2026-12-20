@@ -6,6 +6,26 @@
 - name: Configure default route and DNS via Private Network NAT gateway on private-only nodes
   when: use_nat_gateway | default(false) | bool
   block:
+    - name: Install private-nat-route helper script
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/private-nat-route.sh
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          set -eu
+          PRIVATE_IP="{{ private_ip }}"
+          GATEWAY="{{ nat_subnet_gateway | default('10.0.0.1') }}"
+          for _ in $(seq 1 60); do
+            IFACE=$(ip -o -4 addr show | awk -v ip="${PRIVATE_IP}/" 'index($4, ip) == 1 {print $2; exit}')
+            if [ -n "$IFACE" ] && ip route show dev "$IFACE" | grep -q "^${GATEWAY} "; then
+              ip route replace default via "$GATEWAY" dev "$IFACE"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Timed out waiting for interface with ${PRIVATE_IP} and gateway ${GATEWAY}" >&2
+          exit 1
+
     - name: Install persistent private-nat-route systemd service
       ansible.builtin.copy:
         dest: /etc/systemd/system/private-nat-route.service
@@ -13,13 +33,17 @@
         content: |
           [Unit]
           Description=Default route via Private Network NAT gateway ({{ nat_subnet_gateway | default('10.0.0.1') }})
-          After=network-online.target
+          After=network-online.target hc-net-ifup@{{ k3s_private_iface | default('enp7s0') }}.service
           Wants=network-online.target
+          Before=k3s-agent.service
+          StartLimitIntervalSec=0
 
           [Service]
           Type=oneshot
           RemainAfterExit=yes
-          ExecStart=/bin/sh -c 'IFACE=$(ip -o -4 addr show | awk "/{{ private_ip }}\//{print \$2; exit}"); ip route replace default via {{ nat_subnet_gateway | default("10.0.0.1") }} dev "$IFACE"'
+          ExecStart=/usr/local/sbin/private-nat-route.sh
+          Restart=on-failure
+          RestartSec=5s
 
           [Install]
           WantedBy=multi-user.target
@@ -28,7 +52,7 @@
       ansible.builtin.systemd:
         name: private-nat-route
         enabled: true
-        state: started
+        state: restarted
         daemon_reload: true
 
     - name: Ensure public DNS resolvers are configured on private-only nodes
