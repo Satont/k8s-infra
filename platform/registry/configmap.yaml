@@ -29,7 +29,7 @@ data:
           "delay": "24h",
           "policies": [
             {
-              "repoNames": ["**"],
+              "repositories": ["**"],
               "deleteUntagged": true,
               "keepTags": [
                 {
