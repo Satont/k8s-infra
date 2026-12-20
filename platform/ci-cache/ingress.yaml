@@ -1,0 +1,29 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ci-cache-tls
+  namespace: ci-cache
+spec:
+  secretName: ci-cache-tls
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - ci-cache.twir.app
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ci-cache
+  namespace: ci-cache
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`ci-cache.twir.app`)
+      services:
+        - name: rustfs
+          port: 9000
+  tls:
+    secretName: ci-cache-tls

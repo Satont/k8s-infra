@@ -1,0 +1,110 @@
+# Prerequisites out-of-band Secret in namespace `ci-cache` (never commit to Git):
+#   kubectl -n ci-cache create secret generic rustfs-credentials \
+#     --from-literal=RUSTFS_ACCESS_KEY="$ACCESS_KEY" \
+#     --from-literal=RUSTFS_SECRET_KEY="$SECRET_KEY"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rustfs
+  namespace: ci-cache
+  labels:
+    app.kubernetes.io/name: rustfs
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rustfs
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rustfs
+    spec:
+      priorityClassName: platform-low
+      automountServiceAccountToken: false
+      nodeSelector:
+        role: workers
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rustfs
+          image: rustfs/rustfs:1.0.7
+          ports:
+            - name: s3
+              containerPort: 9000
+              protocol: TCP
+          env:
+            - name: RUSTFS_CONSOLE_ENABLE
+              value: "false"
+            - name: RUSTFS_VOLUMES
+              value: /data
+            - name: RUSTFS_OBS_LOGGER_LEVEL
+              value: warn
+            - name: RUSTFS_OBS_ENVIRONMENT
+              value: production
+            - name: RUSTFS_BOOTSTRAP_DIR
+              value: /etc/rustfs/ci-bootstrap
+            - name: RUSTFS_BOOTSTRAP_ENDPOINT
+              value: http://127.0.0.1:9000
+            - name: RUSTFS_BOOTSTRAP_TIMEOUT
+              value: "60"
+          envFrom:
+            - secretRef:
+                name: rustfs-credentials
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: s3
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: s3
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            - name: bootstrap
+              mountPath: /etc/rustfs/ci-bootstrap
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: rustfs-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: bootstrap
+          configMap:
+            name: rustfs-bootstrap
+            items:
+              - key: buckets.json
+                path: buckets.json
+              - key: public-access-block.json
+                path: public-access-block.json
+              - key: twir-ci-cache-lifecycle.json
+                path: lifecycle/twir-ci-cache.json

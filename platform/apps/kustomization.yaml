@@ -22,6 +22,8 @@ resources:
   - observability-config.yaml
   - alloy.yaml
   - registry.yaml
+  - ci-cache.yaml
   - databases.yaml
   - twirchat.yaml
+  - livestreamx.yaml
   - games-movies-database.yaml

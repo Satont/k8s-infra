@@ -1,0 +1,109 @@
+# Daily CI cache hygiene: enforces 14-day TTL and a 20 GiB hard size cap
+# (pruning oldest objects down to 16 GiB) so the local-path NVMe on cx33 workers
+# stays well below kubelet DiskPressure thresholds.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ci-cache-prune
+  namespace: ci-cache
+  labels:
+    app.kubernetes.io/name: rustfs
+spec:
+  schedule: "15 4 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ci-cache-prune
+        spec:
+          priorityClassName: platform-low
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector:
+            role: workers
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: prune
+              image: rustfs/rustfs:1.0.7
+              command:
+                - /bin/sh
+                - -eu
+                - -c
+                - |
+                  BUCKET="twir-ci-cache"
+                  MAX_AGE_SECS=1209600
+                  MAX_BYTES=21474836480
+                  TARGET_BYTES=17179869184
+
+                  AK=$(jq -rn --arg v "$RUSTFS_ACCESS_KEY" '$v | @uri')
+                  SK=$(jq -rn --arg v "$RUSTFS_SECRET_KEY" '$v | @uri')
+                  export RC_HOST_ci="http://${AK}:${SK}@rustfs.ci-cache.svc.cluster.local:9000"
+                  export RC_CONFIG_DIR=/tmp/rc-prune
+                  mkdir -p "$RC_CONFIG_DIR"
+
+                  LIST_FILE=/tmp/objects.json
+                  /usr/bin/rc object list --recursive --json "ci/$BUCKET" > "$LIST_FILE"
+
+                  CUTOFF=$(jq -rn --argjson age "$MAX_AGE_SECS" '(now - $age) | todateiso8601')
+                  jq -r --arg cutoff "$CUTOFF" --argjson max "$MAX_BYTES" --argjson target "$TARGET_BYTES" '
+                    (.items // [] | map(select(.is_dir | not))) as $objs
+                    | ($objs | map(select(.last_modified < $cutoff))) as $expired
+                    | ($objs | map(select(.last_modified >= $cutoff)) | sort_by(.last_modified)) as $kept
+                    | ($kept | map(.size_bytes) | add // 0) as $kept_total
+                    | (
+                        if $kept_total > $max then
+                          reduce $kept[] as $o ({rem: $kept_total, drop: []};
+                            if .rem > $target then
+                              {rem: (.rem - $o.size_bytes), drop: (.drop + [$o.key])}
+                            else . end
+                          ).drop
+                        else [] end
+                      ) as $overflow
+                    | (($expired | map(.key)) + $overflow)[]
+                  ' "$LIST_FILE" > /tmp/delete-keys.txt
+
+                  DEL_COUNT=$(wc -l < /tmp/delete-keys.txt)
+                  TOTAL_BEFORE=$(jq '(.items // [] | map(select(.is_dir | not) | .size_bytes) | add // 0)' "$LIST_FILE")
+                  OBJ_COUNT=$(jq '(.items // [] | map(select(.is_dir | not)) | length)' "$LIST_FILE")
+                  echo "ci-cache-prune: objects=$OBJ_COUNT total_bytes=$TOTAL_BEFORE to_delete=$DEL_COUNT cutoff=$CUTOFF"
+
+                  if [ "$DEL_COUNT" -gt 0 ]; then
+                    while IFS= read -r key; do
+                      [ -n "$key" ] || continue
+                      /usr/bin/rc object remove "ci/$BUCKET/$key" --force >/dev/null || true
+                    done < /tmp/delete-keys.txt
+                  fi
+                  echo "ci-cache-prune: done"
+              envFrom:
+                - secretRef:
+                    name: rustfs-credentials
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
