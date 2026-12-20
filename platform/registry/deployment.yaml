@@ -41,11 +41,6 @@ spec:
             - name: http
               containerPort: 5000
               protocol: TCP
-          env:
-            - name: HOME
-              value: /tmp
-            - name: TMPDIR
-              value: /tmp
           envFrom:
             - secretRef:
                 name: zot-r2
@@ -55,7 +50,7 @@ spec:
               memory: 128Mi
             limits:
               cpu: "1"
-              memory: 1Gi
+              memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -81,8 +76,6 @@ spec:
               readOnly: true
             - name: data
               mountPath: /var/lib/registry
-            - name: tmp
-              mountPath: /tmp
       volumes:
         - name: config
           configMap:
@@ -91,8 +84,5 @@ spec:
           secret:
             secretName: zot-auth
         - name: data
-          emptyDir:
-            sizeLimit: 3Gi
-        - name: tmp
           emptyDir:
             sizeLimit: 1Gi
