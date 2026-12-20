@@ -218,8 +218,11 @@ resource "local_file" "ansible_inventory" {
   filename        = "${path.module}/${var.inventory_output_path}"
   file_permission = "0600"
   content = templatefile("${path.module}/templates/inventory.yml.tftpl", {
-    cluster_name   = var.cluster_name
-    bastion_host   = hcloud_server.node[local.nat_gateway_id].ipv4_address
+    cluster_name = var.cluster_name
+    bastion_hosts = [
+      for name in local.cp_node_names : hcloud_server.node[name].ipv4_address
+      if local.nodes[name].public_ipv4
+    ]
     nat_gateway_id = local.nat_gateway_id
     nat_enabled    = var.enable_nat_gateway
     nat_subnet_gw  = cidrhost(var.network_cidr, 1)

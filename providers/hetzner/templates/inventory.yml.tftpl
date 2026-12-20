@@ -31,8 +31,8 @@ all:
           is_ingress: ${n.ingress}
           is_nat_gateway: false
           use_nat_gateway: ${!n.has_public_ip}
-%{ if !n.has_public_ip ~}
-          ansible_ssh_common_args: "-o ProxyJump=root@${bastion_host} -o StrictHostKeyChecking=accept-new"
+%{ if !n.has_public_ip && length(bastion_hosts) > 0 ~}
+          ansible_ssh_common_args: '-o ProxyCommand="{{ inventory_dir }}/scripts/ssh-bastion-proxy.sh %h %p ${join(" ", bastion_hosts)}" -o StrictHostKeyChecking=accept-new'
 %{ endif ~}
           k8s_labels: ${jsonencode(n.k8s_labels)}
           k8s_taints: ${jsonencode(n.k8s_taints)}
@@ -48,8 +48,8 @@ all:
           is_ingress: ${n.ingress}
           is_nat_gateway: false
           use_nat_gateway: ${!n.has_public_ip}
-%{ if !n.has_public_ip ~}
-          ansible_ssh_common_args: "-o ProxyJump=root@${bastion_host} -o StrictHostKeyChecking=accept-new"
+%{ if !n.has_public_ip && length(bastion_hosts) > 0 ~}
+          ansible_ssh_common_args: '-o ProxyCommand="{{ inventory_dir }}/scripts/ssh-bastion-proxy.sh %h %p ${join(" ", bastion_hosts)}" -o StrictHostKeyChecking=accept-new'
 %{ endif ~}
           k8s_labels: ${jsonencode(n.k8s_labels)}
           k8s_taints: ${jsonencode(n.k8s_taints)}
