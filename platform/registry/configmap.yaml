@@ -64,6 +64,12 @@ data:
           "prometheus": {
             "path": "/metrics"
           }
+        },
+        "search": {
+          "enable": true
+        },
+        "ui": {
+          "enable": true
         }
       },
       "log": {
