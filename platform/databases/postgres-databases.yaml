@@ -64,3 +64,18 @@ spec:
     name: main-pg
   extensions:
     - name: pg_stat_statements
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: main-pg-livestreamx
+  namespace: databases
+spec:
+  name: livestreamx
+  owner: livestreamx
+  databaseReclaimPolicy: retain
+  cluster:
+    name: main-pg
+  extensions:
+    - name: pg_stat_statements
+    - name: uuid-ossp

@@ -62,6 +62,12 @@ spec:
         connectionLimit: 30
         passwordSecret:
           name: pg-role-twirchat
+      - name: livestreamx
+        ensure: present
+        login: true
+        connectionLimit: 30
+        passwordSecret:
+          name: pg-role-livestreamx
 
   postgresql:
     # Quorum synchronous replication (RPO=0) — ~0ms overhead when all 3 nodes are in ONE DC (<1ms RTT).

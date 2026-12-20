@@ -76,6 +76,14 @@ data:
     port = 5432
     role = "primary"
     pool_size = 10
+
+    # LivestreamX API DB (single-replica hosted backend, primary-only)
+    [[databases]]
+    name = "livestreamx"
+    host = "main-pg-rw"
+    port = 5432
+    role = "primary"
+    pool_size = 10
 ---
 apiVersion: v1
 kind: Service

@@ -36,12 +36,12 @@ table inet k3s_guard {
 {% endif %}
 
 {% if is_ingress | default(false) | bool %}
-    # Direct 80/443 ingress (e.g. Tencent Cloud EdgeOne/CDN -> Traefik)
+    # Direct 80/443 ingress + 1935 RTMP ingest (Traefik hostPort)
 {% if firewall_ingress_allowed_ipv4 | default([]) | length > 0 %}
-    iifname "{{ firewall_public_iface }}" ip saddr { {{ firewall_ingress_allowed_ipv4 | join(', ') }} } tcp dport { 80, 443 } accept
+    iifname "{{ firewall_public_iface }}" ip saddr { {{ firewall_ingress_allowed_ipv4 | join(', ') }} } tcp dport { 80, 443, 1935 } accept
 {% endif %}
 {% if firewall_ingress_allowed_ipv6 | default([]) | length > 0 %}
-    iifname "{{ firewall_public_iface }}" ip6 saddr { {{ firewall_ingress_allowed_ipv6 | join(', ') }} } tcp dport { 80, 443 } accept
+    iifname "{{ firewall_public_iface }}" ip6 saddr { {{ firewall_ingress_allowed_ipv6 | join(', ') }} } tcp dport { 80, 443, 1935 } accept
 {% endif %}
 {% endif %}
 

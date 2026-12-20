@@ -63,6 +63,13 @@ spec:
             transport:
               lifeCycle:
                 graceTimeOut: "15s"
+          rtmp:
+            port: 1935
+            hostPort: 1935
+            exposedPort: 1935
+            expose:
+              default: true
+            protocol: TCP
         providers:
           kubernetesCRD:
             enabled: true

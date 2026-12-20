@@ -1,0 +1,26 @@
+# LivestreamX (`streamx.satont.dev`), deployed from `deploy/kubernetes` on the `main` branch
+# of https://github.com/Satont/livestreamx.
+# Prerequisite out-of-band Secret: `livestreamx/livestreamx-env`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: livestreamx
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: tenant-owner
+  source:
+    repoURL: https://github.com/Satont/livestreamx.git
+    targetRevision: main
+    path: deploy/kubernetes
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: livestreamx
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

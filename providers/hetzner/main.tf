@@ -105,6 +105,14 @@ resource "hcloud_firewall" "ingress" {
     port        = "443"
     source_ips  = var.ingress_allowed_cidrs
   }
+
+  rule {
+    description = "RTMP ingest (OBS -> Traefik -> OvenMediaEngine)"
+    direction   = "in"
+    protocol    = "tcp"
+    port        = "1935"
+    source_ips  = var.ingress_allowed_cidrs
+  }
 }
 
 # --- Servers (keyed by explicit node name!) ---
