@@ -132,3 +132,37 @@ spec:
     namespaceSelector:
       matchLabels:
         tenant: lexot
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenant-lexot-vmscrape-guard
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["operator.victoriametrics.com"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["vmservicescrapes", "vmpodscrapes"]
+  validations:
+    - expression: "!has(object.spec.namespaceSelector) || !has(object.spec.namespaceSelector.any) || !object.spec.namespaceSelector.any"
+      message: "Cross-namespace scraping (namespaceSelector.any: true) is not allowed in tenant namespaces."
+    - expression: "!has(object.spec.namespaceSelector) || !has(object.spec.namespaceSelector.matchNames) || object.spec.namespaceSelector.matchNames.all(ns, ns == object.metadata.namespace)"
+      message: "VMServiceScrape/VMPodScrape may only target resources in the tenant's own namespace."
+    - expression: "!has(object.spec.endpoints) || object.spec.endpoints.all(e, (!has(e.bearerTokenFile) || e.bearerTokenFile == '') && (!has(e.authorization) || !has(e.authorization.credentialsFile) || e.authorization.credentialsFile == '') && (!has(e.tlsConfig) || ((!has(e.tlsConfig.caFile) || e.tlsConfig.caFile == '') && (!has(e.tlsConfig.certFile) || e.tlsConfig.certFile == '') && (!has(e.tlsConfig.keyFile) || e.tlsConfig.keyFile == ''))))"
+      message: "Reading files from vmagent filesystem (bearerTokenFile/credentialsFile/tlsConfig.*File) is not allowed in tenant namespaces."
+    - expression: "!has(object.spec.podMetricsEndpoints) || object.spec.podMetricsEndpoints.all(e, (!has(e.bearerTokenFile) || e.bearerTokenFile == '') && (!has(e.authorization) || !has(e.authorization.credentialsFile) || e.authorization.credentialsFile == '') && (!has(e.tlsConfig) || ((!has(e.tlsConfig.caFile) || e.tlsConfig.caFile == '') && (!has(e.tlsConfig.certFile) || e.tlsConfig.certFile == '') && (!has(e.tlsConfig.keyFile) || e.tlsConfig.keyFile == ''))))"
+      message: "Reading files from vmagent filesystem (bearerTokenFile/credentialsFile/tlsConfig.*File) is not allowed in tenant namespaces."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenant-lexot-vmscrape-guard
+spec:
+  policyName: tenant-lexot-vmscrape-guard
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        tenant: lexot

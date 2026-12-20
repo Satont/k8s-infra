@@ -93,6 +93,10 @@ spec:
       kind: Issuer
     - group: postgresql.cnpg.io
       kind: "*"
+    - group: operator.victoriametrics.com
+      kind: VMServiceScrape
+    - group: operator.victoriametrics.com
+      kind: VMPodScrape
 ---
 # eBPF-enforced NetworkPolicy (Cilium): isolates namespace `lexot` from all other tenants, Argo CD,
 # cloud metadata (169.254.169.254), and Tailscale (100.64.0.0/10), while allowing Traefik ingress,
