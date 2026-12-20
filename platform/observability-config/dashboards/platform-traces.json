@@ -1,0 +1,414 @@
+{
+  "uid": "platform-traces",
+  "title": "OTel Traces & Span Explorer",
+  "description": "OpenTelemetry distributed traces powered by VictoriaTraces (LogsQL). Filter by service, span name, duration, error status, DB system, or any arbitrary LogsQL expression. Click any trace_id to open the visual trace waterfall.",
+  "tags": [
+    "platform",
+    "otel",
+    "traces",
+    "victoriatraces"
+  ],
+  "schemaVersion": 41,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "targetBlank": true,
+      "title": "Open VictoriaTraces VMUI (Full Trace Search)",
+      "tooltip": "Native VictoriaTraces UI with interactive trace waterfall, service graph, and LogsQL console",
+      "type": "link",
+      "url": "https://traces.twir.app/select/vmui/"
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "query",
+        "datasource": {
+          "type": "victoriametrics-logs-datasource",
+          "uid": "victoriatraces-logsql"
+        },
+        "query": {
+          "type": "fieldValue",
+          "field": "resource_attr:service.name",
+          "query": "span_id:*",
+          "limit": 1000
+        },
+        "definition": "span_id:* | field_values \"resource_attr:service.name\"",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".+",
+        "refresh": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": ["All"],
+          "value": ["$__all"]
+        },
+        "options": []
+      },
+      {
+        "name": "status",
+        "label": "Status",
+        "type": "custom",
+        "query": "All : *,Errors only : status_code:2",
+        "includeAll": false,
+        "multi": false,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "*"
+        },
+        "options": [
+          { "selected": true, "text": "All", "value": "*" },
+          { "selected": false, "text": "Errors only", "value": "status_code:2" }
+        ]
+      },
+      {
+        "name": "min_ms",
+        "label": "Min duration",
+        "type": "custom",
+        "query": "Any : 0,> 10ms : 10000000,> 50ms : 50000000,> 100ms : 100000000,> 250ms : 250000000,> 500ms : 500000000,> 1s : 1000000000",
+        "includeAll": false,
+        "multi": false,
+        "current": {
+          "selected": true,
+          "text": "Any",
+          "value": "0"
+        },
+        "options": [
+          { "selected": true, "text": "Any", "value": "0" },
+          { "selected": false, "text": "> 10ms", "value": "10000000" },
+          { "selected": false, "text": "> 50ms", "value": "50000000" },
+          { "selected": false, "text": "> 100ms", "value": "100000000" },
+          { "selected": false, "text": "> 250ms", "value": "250000000" },
+          { "selected": false, "text": "> 500ms", "value": "500000000" },
+          { "selected": false, "text": "> 1s", "value": "1000000000" }
+        ]
+      },
+      {
+        "name": "name_filter",
+        "label": "Span Name (regex)",
+        "description": "RE2 regex on span name, e.g. SELECT|http_request|Publish",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": []
+      },
+      {
+        "name": "extra_logsql",
+        "label": "Extra LogsQL",
+        "description": "Any raw LogsQL filter, e.g. \"span_attr:db.system.name\":postgresql or \"span_attr:messaging.destination.name\":~\"events.*\"",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Matching Spans",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victoriatraces-logsql"
+      },
+      "gridPos": { "h": 6, "w": 4, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 0 },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victoriatraces-logsql"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "queryType": "stats",
+          "expr": "span_id:* \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | stats count() as spans"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Error Spans",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victoriatraces-logsql"
+      },
+      "gridPos": { "h": 6, "w": 4, "x": 4, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victoriatraces-logsql"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "queryType": "stats",
+          "expr": "span_id:* status_code:2 \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${extra_logsql} | stats count() as errors"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Span Volume by Service",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victoriatraces-logsql"
+      },
+      "gridPos": { "h": 6, "w": 10, "x": 8, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "stacking": { "mode": "normal", "group": "A" },
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victoriatraces-logsql"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "queryType": "statsRange",
+          "legendFormat": "{{svc}}",
+          "expr": "span_id:* \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"resource_attr:service.name\" as svc | stats by (svc) count() as spans"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Error Spans by Service",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victoriatraces-logsql"
+      },
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 85,
+            "lineWidth": 1,
+            "stacking": { "mode": "normal", "group": "A" },
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victoriatraces-logsql"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "queryType": "statsRange",
+          "legendFormat": "{{svc}}",
+          "expr": "span_id:* status_code:2 \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${extra_logsql} | copy \"resource_attr:service.name\" as svc | stats by (svc) count() as errors"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Slowest Operations (p95 ms)",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victoriatraces-logsql"
+      },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 6 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "p95_ms" },
+            "properties": [
+              { "id": "unit", "value": "ms" },
+              { "id": "decimals", "value": 1 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "p50_ms" },
+            "properties": [
+              { "id": "unit", "value": "ms" },
+              { "id": "decimals", "value": 1 }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [{ "desc": true, "displayName": "p95_ms" }]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victoriatraces-logsql"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "queryType": "stats",
+          "expr": "span_id:* \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"resource_attr:service.name\" as service | math duration / 1000000 as dur_ms | stats by (service, name) count() as spans, quantile(0.5, dur_ms) as p50_ms, quantile(0.95, dur_ms) as p95_ms | sort by (p95_ms) desc | limit 25"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Slowest DB Operations (Postgres / ClickHouse / Redis)",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victoriatraces-logsql"
+      },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 6 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "p95_ms" },
+            "properties": [
+              { "id": "unit", "value": "ms" },
+              { "id": "decimals", "value": 1 }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [{ "desc": true, "displayName": "p95_ms" }]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victoriatraces-logsql"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "queryType": "stats",
+          "expr": "span_id:* \"span_attr:db.system.name\":* \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"span_attr:db.system.name\" as db, \"resource_attr:service.name\" as service | math duration / 1000000 as dur_ms | stats by (db, service, name) count() as queries, quantile(0.95, dur_ms) as p95_ms | sort by (p95_ms) desc | limit 25"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "logs",
+      "title": "Matching Spans (expand for attributes, click trace_id for waterfall)",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victoriatraces-logsql"
+      },
+      "gridPos": { "h": 18, "w": 24, "x": 0, "y": 15 },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "enableInfiniteScrolling": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "victoriatraces-logsql"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "queryType": "instant",
+          "maxLines": 500,
+          "direction": "desc",
+          "expr": "span_id:* \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"resource_attr:service.name\" as svc | math round(duration / 1000000, 0.1) as dur_ms | format '[<svc>] <name> (<dur_ms>ms) status=<status_code> trace=<trace_id>' as _msg"
+        }
+      ]
+    }
+  ]
+}

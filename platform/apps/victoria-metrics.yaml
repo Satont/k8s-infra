@@ -78,12 +78,50 @@ spec:
                   - { field: detected_level, operator: equals, value: critical, level: critical }
                   - { field: detected_level, operator: equals, value: fatal, level: critical }
                   - { field: detected_level, operator: equals, value: unknown, level: unknown }
+                derivedFields:
+                  - name: TraceID
+                    matcherType: regex
+                    matcherRegex: 'trace_id[=:\s"]+([0-9a-f]{32})'
+                    datasourceUid: victoriatraces
+                    url: "${__value.raw}"
+                    urlDisplayLabel: "Open Trace Waterfall"
             - name: VictoriaTraces
               uid: victoriatraces
               type: jaeger
               access: proxy
               url: http://victoria-traces.observability.svc:10428/select/jaeger
               isDefault: false
+              jsonData:
+                nodeGraph:
+                  enabled: true
+                tracesToLogsV2:
+                  datasourceUid: victorialogs
+                  spanStartTimeShift: "-1m"
+                  spanEndTimeShift: "1m"
+                  filterByTraceID: false
+                  filterBySpanID: false
+                  customQuery: true
+                  query: 'workload:${__span.tags["service.name"]}'
+            - name: VictoriaTraces (LogsQL)
+              uid: victoriatraces-logsql
+              type: victoriametrics-logs-datasource
+              access: proxy
+              url: http://victoria-traces.observability.svc:10428
+              isDefault: false
+              jsonData:
+                derivedFields:
+                  - name: trace_id
+                    matcherType: label
+                    matcherRegex: ".*"
+                    datasourceUid: victoriatraces
+                    url: "${__value.raw}"
+                    urlDisplayLabel: "Open Trace Waterfall"
+                  - name: trace_id_inline
+                    matcherType: regex
+                    matcherRegex: 'trace=([0-9a-f]{32})'
+                    datasourceUid: victoriatraces
+                    url: "${__value.raw}"
+                    urlDisplayLabel: "Open Trace Waterfall"
         # Shared Grafana for satont (Admin) and lexot (Viewer on shared K8s folder + Editor on own folder/org)
         grafana:
           enabled: true
