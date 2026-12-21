@@ -59,6 +59,35 @@ spec:
           enabled: false
         alertmanager:
           enabled: false
+        # Keep only unique, working chart dashboards in a dedicated "System" folder;
+        # disable broken (require vmalert recording rules / etcd port) and duplicate K8s views
+        # superseded by Platform/{Cluster Overview, Cluster Nodes, Kubernetes Workloads}.
+        defaultDashboards:
+          annotations:
+            grafana_folder: System
+          dashboards:
+            cluster-total:
+              enabled: false
+            namespace-by-pod:
+              enabled: false
+            namespace-by-workload:
+              enabled: false
+            pod-total:
+              enabled: false
+            workload-total:
+              enabled: false
+            etcd:
+              enabled: false
+            controller-manager:
+              enabled: false
+            scheduler:
+              enabled: false
+            kubernetes-views-global:
+              enabled: false
+            kubernetes-views-nodes:
+              enabled: false
+            kubernetes-views-pods:
+              enabled: false
         # Wire shared VictoriaLogs and VictoriaTraces into Grafana via victoria-metrics-k8s-stack's native datasource provisioning
         defaultDatasources:
           extra:
