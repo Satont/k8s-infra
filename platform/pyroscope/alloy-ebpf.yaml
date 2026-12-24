@@ -1,0 +1,125 @@
+# Dedicated eBPF continuous CPU profiler DaemonSet (isolated from the log-tailing
+# `alloy` DaemonSet so elevated kernel capabilities and hostPID stay scoped to
+# profiling). Intentionally omits control-plane and dedicated=db tolerations so
+# it schedules only on worker nodes where tenant application workloads run.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy-ebpf
+  labels:
+    app.kubernetes.io/name: alloy-ebpf
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: observability-alloy-ebpf
+  labels:
+    app.kubernetes.io/name: alloy-ebpf
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: observability-alloy-ebpf
+  labels:
+    app.kubernetes.io/name: alloy-ebpf
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: observability-alloy-ebpf
+subjects:
+  - kind: ServiceAccount
+    name: alloy-ebpf
+    namespace: observability
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: alloy-ebpf
+  labels:
+    app.kubernetes.io/name: alloy-ebpf
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-ebpf
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alloy-ebpf
+    spec:
+      hostPID: true
+      serviceAccountName: alloy-ebpf
+      enableServiceLinks: false
+      priorityClassName: platform-low
+      containers:
+        - name: alloy-ebpf
+          image: grafana/alloy:v1.20.1
+          args:
+            - run
+            - /etc/alloy/ebpf.alloy
+            - --storage.path=/var/lib/alloy/data
+            - --server.http.listen-addr=0.0.0.0:12345
+            - --disable-reporting
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          ports:
+            - name: http
+              containerPort: 12345
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 400Mi
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            initialDelaySeconds: 5
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              # Least-privilege set documented by Grafana Alloy v1.20.1 for pyroscope.ebpf.
+              add:
+                - BPF
+                - PERFMON
+                - SYS_PTRACE
+                - CHECKPOINT_RESTORE
+                - SYS_RESOURCE
+                - DAC_READ_SEARCH
+                - SYSLOG
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alloy/ebpf.alloy
+              subPath: ebpf.alloy
+              readOnly: true
+            - name: tracing
+              mountPath: /sys/kernel/tracing
+              readOnly: true
+            - name: symb-cache
+              mountPath: /tmp/symb-cache
+            - name: storage
+              mountPath: /var/lib/alloy
+      volumes:
+        - name: config
+          configMap:
+            name: alloy-ebpf-config
+        - name: tracing
+          hostPath:
+            path: /sys/kernel/tracing
+        - name: symb-cache
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: storage
+          emptyDir:
+            sizeLimit: 128Mi

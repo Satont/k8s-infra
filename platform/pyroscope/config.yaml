@@ -1,0 +1,31 @@
+# Single-binary Grafana Pyroscope (v2.5.1) for continuous eBPF CPU profiling
+# collected by alloy-ebpf (ebpf.alloy).
+target: all
+
+server:
+  http_listen_port: 4040
+  log_level: info
+
+storage:
+  backend: filesystem
+  filesystem:
+    dir: /data/v2/shared
+
+metastore:
+  data_dir: /data/v2/metastore/data
+  raft:
+    dir: /data/v2/metastore/raft
+
+pyroscopedb:
+  data_path: /data/v1
+
+limits:
+  # 14-day retention matching VictoriaMetrics and VictoriaLogs.
+  retention_period: 336h
+  compactor_blocks_retention_period: 336h
+
+self_profiling:
+  disable_push: true
+
+analytics:
+  reporting_enabled: false

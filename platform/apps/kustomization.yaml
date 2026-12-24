@@ -18,6 +18,7 @@ resources:
   - descheduler.yaml
   - victoria-logs.yaml
   - victoria-traces.yaml
+  - pyroscope.yaml
   - victoria-metrics.yaml
   - observability-config.yaml
   - alloy.yaml

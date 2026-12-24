@@ -48,7 +48,7 @@ jobs:
 
       - name: Build Kustomize overlays & validate core K8s schemas
         run: |
-          for dir in platform/apps platform/priority-classes platform/argocd-config platform/tenants platform/cert-manager-issuers platform/databases; do
+          for dir in platform/apps platform/priority-classes platform/argocd-config platform/tenants platform/cert-manager-issuers platform/databases platform/pyroscope platform/observability-config; do
             echo "=== Building $dir ==="
             kustomize build "$dir" | kubeconform -strict -ignore-missing-schemas -summary
           done

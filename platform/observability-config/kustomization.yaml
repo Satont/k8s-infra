@@ -88,3 +88,13 @@ configMapGenerator:
         grafana_dashboard: "1"
       annotations:
         grafana_folder: Platform
+  - name: grafana-dashboard-platform-profiles
+    namespace: observability
+    files:
+      - platform-profiles.json=dashboards/platform-profiles.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: Platform

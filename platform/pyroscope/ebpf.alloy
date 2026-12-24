@@ -1,0 +1,92 @@
+// Grafana Alloy eBPF continuous CPU profiler DaemonSet (namespace observability):
+// samples application pods on worker nodes at 19 Hz and ships pprof profiles to
+// shared Pyroscope. Scoped strictly to tenant application namespaces to keep
+// symbol cache memory and storage bounded.
+
+discovery.kubernetes "app_pods" {
+	role = "pod"
+
+	namespaces {
+		names = ["twir", "twirchat", "livestreamx", "lexot", "owner"]
+	}
+
+	selectors {
+		role  = "pod"
+		field = "spec.nodeName=" + sys.env("NODE_NAME")
+	}
+}
+
+discovery.relabel "app_pods" {
+	targets = discovery.kubernetes.app_pods.targets
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_phase"]
+		regex         = "Running"
+		action        = "keep"
+	}
+
+	rule {
+		source_labels = ["__meta_kubernetes_namespace"]
+		target_label  = "namespace"
+	}
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_container_name"]
+		target_label  = "container"
+	}
+
+	// Derive `workload` (Deployment/StatefulSet/DaemonSet/Job name) matching
+	// the `workload` label in platform/apps/alloy.yaml. Deliberately omit
+	// high-cardinality `pod` and `container_id` labels from exported tags so
+	// Pyroscope's index stays compact across deployments.
+	rule {
+		source_labels = ["__meta_kubernetes_pod_controller_name"]
+		target_label  = "workload"
+	}
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_controller_kind", "__meta_kubernetes_pod_controller_name"]
+		regex         = "ReplicaSet;(.+)-[^-]+"
+		target_label  = "workload"
+	}
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_controller_kind", "__meta_kubernetes_pod_controller_name"]
+		regex         = "Job;(.+)-[0-9]{8,}"
+		target_label  = "workload"
+	}
+
+	rule {
+		source_labels = ["workload", "__meta_kubernetes_pod_name"]
+		regex         = ";(.+)"
+		target_label  = "workload"
+	}
+
+	rule {
+		source_labels = ["workload"]
+		target_label  = "service_name"
+	}
+}
+
+pyroscope.ebpf "cluster" {
+	targets          = discovery.relabel.app_pods.output
+	forward_to       = [pyroscope.write.pyroscope.receiver]
+	sample_rate      = 19
+	collect_interval = "15s"
+	demangle         = "simplified"
+
+	// Disable unwinders for runtimes absent from cluster workloads to save
+	// profiler memory and eBPF map space; keep native (Rust/C++), V8 (Node/Bun),
+	// Go and Python enabled.
+	dotnet_enabled  = false
+	hotspot_enabled = false
+	perl_enabled    = false
+	php_enabled     = false
+	ruby_enabled    = false
+}
+
+pyroscope.write "pyroscope" {
+	endpoint {
+		url = "http://pyroscope.observability.svc:4040"
+	}
+}

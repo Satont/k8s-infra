@@ -131,6 +131,12 @@ spec:
                   filterBySpanID: false
                   customQuery: true
                   query: 'workload:${__span.tags["service.name"]}'
+                tracesToProfiles:
+                  datasourceUid: pyroscope
+                  profileTypeId: process_cpu:cpu:nanoseconds:cpu:nanoseconds
+                  tags:
+                    - key: service.name
+                      value: service_name
             - name: VictoriaTraces (LogsQL)
               uid: victoriatraces-logsql
               type: victoriametrics-logs-datasource
@@ -151,6 +157,14 @@ spec:
                     datasourceUid: victoriatraces
                     url: "${__value.raw}"
                     urlDisplayLabel: "Open Trace Waterfall"
+            - name: Pyroscope
+              uid: pyroscope
+              type: grafana-pyroscope-datasource
+              access: proxy
+              url: http://pyroscope.observability.svc:4040
+              isDefault: false
+              jsonData:
+                minStep: "15s"
         # Shared Grafana for satont (Admin) and lexot (Viewer on shared K8s folder + Editor on own folder/org)
         grafana:
           enabled: true

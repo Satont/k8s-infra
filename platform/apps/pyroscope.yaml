@@ -1,0 +1,25 @@
+# Shared Grafana Pyroscope (single binary) + isolated Alloy eBPF continuous CPU
+# profiler (19 Hz on worker nodes for application namespaces).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pyroscope
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Satont/k8s-infra.git
+    targetRevision: main
+    path: platform/pyroscope
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
