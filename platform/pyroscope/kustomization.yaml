@@ -18,6 +18,9 @@ configMapGenerator:
   - name: pyroscope-config
     files:
       - config.yaml
+    options:
+      annotations:
+        argocd.argoproj.io/sync-wave: "-1"
   - name: alloy-ebpf-config
     files:
       - ebpf.alloy
