@@ -85,19 +85,10 @@ spec:
             initialDelaySeconds: 5
             timeoutSeconds: 5
           securityContext:
-            allowPrivilegeEscalation: false
+            # Debian kernels ship kernel.perf_event_paranoid=3 and containerd's
+            # default seccomp/AppArmor blocks perf_event_open without privileged.
+            privileged: true
             readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
-              # Least-privilege set documented by Grafana Alloy v1.20.1 for pyroscope.ebpf.
-              add:
-                - BPF
-                - PERFMON
-                - SYS_PTRACE
-                - CHECKPOINT_RESTORE
-                - SYS_RESOURCE
-                - DAC_READ_SEARCH
-                - SYSLOG
           volumeMounts:
             - name: config
               mountPath: /etc/alloy/ebpf.alloy
