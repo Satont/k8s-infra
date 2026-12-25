@@ -100,7 +100,7 @@ spec:
 ---
 # eBPF-enforced NetworkPolicy (Cilium): isolates namespace `lexot` from all other tenants, Argo CD,
 # cloud metadata (169.254.169.254), and Tailscale (100.64.0.0/10), while allowing Traefik ingress,
-# CoreDNS, shared DBs in `databases`, and public internet egress.
+# CoreDNS, shared DBs in `databases`, write-only OTLP trace export via Alloy, and public internet egress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -156,6 +156,21 @@ spec:
           port: 8123
         - protocol: TCP
           port: 9000
+    # Write-only OTLP trace ingestion via shared Grafana Alloy (stamps verified k8s.namespace.name
+    # from source Pod IP before forwarding to VictoriaTraces; keeps VictoriaTraces :10428 query API closed)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy
+              app.kubernetes.io/instance: alloy
+      ports:
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318
     # Shared Traefik ingress entrypoints (web:8000 / websecure:8443) so lexot's cloudflared can
     # route all hostnames/paths to `http://traefik.traefik.svc:80` with a single tunnel rule.
     - to:
