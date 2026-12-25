@@ -1,5 +1,7 @@
-# Grafana Alloy DaemonSet: tails Kubernetes pod logs on each node (filtered to local nodeName)
-# and ships them to shared VictoriaLogs.
+# Grafana Alloy DaemonSet:
+#   - tails Kubernetes pod logs on each node (filtered to local nodeName) and ships them to shared VictoriaLogs;
+#   - accepts write-only OTLP traces (:4317 gRPC / :4318 HTTP), strips client-supplied k8s.* attributes,
+#     stamps verified pod/namespace metadata from the TCP peer IP, and forwards them to shared VictoriaTraces.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -21,6 +23,16 @@ spec:
           tolerations:
             - operator: Exists
         alloy:
+          extraPorts:
+            - name: otlp-grpc
+              port: 4317
+              targetPort: 4317
+              protocol: TCP
+              appProtocol: grpc
+            - name: otlp-http
+              port: 4318
+              targetPort: 4318
+              protocol: TCP
           extraEnv:
             - name: NODE_NAME
               valueFrom:
@@ -141,6 +153,76 @@ spec:
               loki.write "victorialogs" {
                 endpoint {
                   url = "http://victoria-logs-victoria-logs-single-server.observability.svc:9428/insert/loki/api/v1/push?disable_message_parsing=1&_stream_fields=namespace,workload,pod,container"
+                }
+              }
+
+              otelcol.receiver.otlp "default" {
+                grpc {
+                  endpoint = "0.0.0.0:4317"
+                }
+                http {
+                  endpoint = "0.0.0.0:4318"
+                }
+
+                output {
+                  traces = [otelcol.processor.transform.strip_client_k8s.input]
+                }
+              }
+
+              // Strip any client-supplied k8s.* resource attributes first so tenants cannot
+              // retain forged metadata even if pod IP lookup ever misses.
+              otelcol.processor.transform "strip_client_k8s" {
+                error_mode = "ignore"
+
+                trace_statements {
+                  context = "resource"
+                  statements = [
+                    `delete_key(attributes, "k8s.namespace.name")`,
+                    `delete_key(attributes, "k8s.pod.name")`,
+                    `delete_key(attributes, "k8s.pod.uid")`,
+                    `delete_key(attributes, "k8s.deployment.name")`,
+                    `delete_key(attributes, "k8s.node.name")`,
+                  ]
+                }
+
+                output {
+                  traces = [otelcol.processor.k8sattributes.default.input]
+                }
+              }
+
+              // Resolve real Kubernetes namespace/pod/deployment/node strictly from the TCP peer IP
+              // (never from client-supplied resource attributes).
+              otelcol.processor.k8sattributes "default" {
+                extract {
+                  metadata = [
+                    "k8s.namespace.name",
+                    "k8s.pod.name",
+                    "k8s.pod.uid",
+                    "k8s.deployment.name",
+                    "k8s.node.name",
+                  ]
+                }
+
+                pod_association {
+                  source {
+                    from = "connection"
+                  }
+                }
+
+                output {
+                  traces = [otelcol.processor.batch.default.input]
+                }
+              }
+
+              otelcol.processor.batch "default" {
+                output {
+                  traces = [otelcol.exporter.otlphttp.victoriatraces.input]
+                }
+              }
+
+              otelcol.exporter.otlphttp "victoriatraces" {
+                client {
+                  endpoint = "http://victoria-traces.observability.svc:10428/insert/opentelemetry"
                 }
               }
           resources:

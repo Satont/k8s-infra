@@ -38,6 +38,33 @@
   "templating": {
     "list": [
       {
+        "name": "namespace",
+        "label": "Namespace",
+        "type": "query",
+        "datasource": {
+          "type": "victoriametrics-logs-datasource",
+          "uid": "victoriatraces-logsql"
+        },
+        "query": {
+          "type": "fieldValue",
+          "field": "resource_attr:k8s.namespace.name",
+          "query": "span_id:*",
+          "limit": 1000
+        },
+        "definition": "span_id:* | field_values \"resource_attr:k8s.namespace.name\"",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": ["All"],
+          "value": ["$__all"]
+        },
+        "options": []
+      },
+      {
         "name": "service",
         "label": "Service",
         "type": "query",
@@ -159,7 +186,7 @@
           "refId": "A",
           "editorMode": "code",
           "queryType": "stats",
-          "expr": "span_id:* \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | stats count() as spans"
+          "expr": "span_id:* \"resource_attr:k8s.namespace.name\":~\"^(${namespace:regex})$\" \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | stats count() as spans"
         }
       ]
     },
@@ -202,7 +229,7 @@
           "refId": "A",
           "editorMode": "code",
           "queryType": "stats",
-          "expr": "span_id:* status_code:2 \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${extra_logsql} | stats count() as errors"
+          "expr": "span_id:* status_code:2 \"resource_attr:k8s.namespace.name\":~\"^(${namespace:regex})$\" \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${extra_logsql} | stats count() as errors"
         }
       ]
     },
@@ -245,7 +272,7 @@
           "editorMode": "code",
           "queryType": "statsRange",
           "legendFormat": "{{svc}}",
-          "expr": "span_id:* \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"resource_attr:service.name\" as svc | stats by (svc) count() as spans"
+          "expr": "span_id:* \"resource_attr:k8s.namespace.name\":~\"^(${namespace:regex})$\" \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"resource_attr:service.name\" as svc | stats by (svc) count() as spans"
         }
       ]
     },
@@ -288,7 +315,7 @@
           "editorMode": "code",
           "queryType": "statsRange",
           "legendFormat": "{{svc}}",
-          "expr": "span_id:* status_code:2 \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${extra_logsql} | copy \"resource_attr:service.name\" as svc | stats by (svc) count() as errors"
+          "expr": "span_id:* status_code:2 \"resource_attr:k8s.namespace.name\":~\"^(${namespace:regex})$\" \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${extra_logsql} | copy \"resource_attr:service.name\" as svc | stats by (svc) count() as errors"
         }
       ]
     },
@@ -333,7 +360,7 @@
           "refId": "A",
           "editorMode": "code",
           "queryType": "stats",
-          "expr": "span_id:* \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"resource_attr:service.name\" as service | math duration / 1000000 as dur_ms | stats by (service, name) count() as spans, quantile(0.5, dur_ms) as p50_ms, quantile(0.95, dur_ms) as p95_ms | sort by (p95_ms) desc | limit 25"
+          "expr": "span_id:* \"resource_attr:k8s.namespace.name\":~\"^(${namespace:regex})$\" \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"resource_attr:service.name\" as service | math duration / 1000000 as dur_ms | stats by (service, name) count() as spans, quantile(0.5, dur_ms) as p50_ms, quantile(0.95, dur_ms) as p95_ms | sort by (p95_ms) desc | limit 25"
         }
       ]
     },
@@ -371,7 +398,7 @@
           "refId": "A",
           "editorMode": "code",
           "queryType": "stats",
-          "expr": "span_id:* \"span_attr:db.system.name\":* \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"span_attr:db.system.name\" as db, \"resource_attr:service.name\" as service | math duration / 1000000 as dur_ms | stats by (db, service, name) count() as queries, quantile(0.95, dur_ms) as p95_ms | sort by (p95_ms) desc | limit 25"
+          "expr": "span_id:* \"span_attr:db.system.name\":* \"resource_attr:k8s.namespace.name\":~\"^(${namespace:regex})$\" \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"span_attr:db.system.name\" as db, \"resource_attr:service.name\" as service | math duration / 1000000 as dur_ms | stats by (db, service, name) count() as queries, quantile(0.95, dur_ms) as p95_ms | sort by (p95_ms) desc | limit 25"
         }
       ]
     },
@@ -406,7 +433,7 @@
           "queryType": "instant",
           "maxLines": 500,
           "direction": "desc",
-          "expr": "span_id:* \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"resource_attr:service.name\" as svc | math round(duration / 1000000, 0.1) as dur_ms | format '[<svc>] <name> (<dur_ms>ms) status=<status_code> trace=<trace_id>' as _msg"
+          "expr": "span_id:* \"resource_attr:k8s.namespace.name\":~\"^(${namespace:regex})$\" \"resource_attr:service.name\":~\"^(${service:regex})$\" name:~`(?i)${name_filter}` duration:>=${min_ms} ${status} ${extra_logsql} | copy \"resource_attr:service.name\" as svc | math round(duration / 1000000, 0.1) as dur_ms | format '[<svc>] <name> (<dur_ms>ms) status=<status_code> trace=<trace_id>' as _msg"
         }
       ]
     }
