@@ -175,6 +175,13 @@ spec:
 #     data:
 #       compression: zstd
 #       jobs: 2
+#       # Required for Cloudflare R2: R2 rejects S3 CompleteMultipartUpload when non-trailing
+#       # parts have differing sizes (which zstd streaming produces). Splitting archives at 256MB
+#       # with a 1500MB min-chunk-size (> 1GiB max PG segment + 256MB) uploads each archive as a
+#       # single part while preserving zstd compression.
+#       additionalCommandArgs:
+#         - "--max-archive-size=256MB"
+#         - "--min-chunk-size=1500MB"
 #   instanceSidecarConfiguration:
 #     env:
 #       # Required for Cloudflare R2 compatibility with boto3 >= 1.36
