@@ -185,6 +185,14 @@ resource "hcloud_load_balancer_service" "http" {
   listen_port      = 80
   destination_port = 80
   proxyprotocol    = var.load_balancer_proxy_protocol
+
+  health_check {
+    protocol = "tcp"
+    port     = 80
+    interval = 5
+    timeout  = 3
+    retries  = 2
+  }
 }
 
 resource "hcloud_load_balancer_service" "https" {
@@ -194,6 +202,31 @@ resource "hcloud_load_balancer_service" "https" {
   listen_port      = 443
   destination_port = 443
   proxyprotocol    = var.load_balancer_proxy_protocol
+
+  health_check {
+    protocol = "tcp"
+    port     = 443
+    interval = 5
+    timeout  = 3
+    retries  = 2
+  }
+}
+
+resource "hcloud_load_balancer_service" "rtmp" {
+  count            = var.create_load_balancer ? 1 : 0
+  load_balancer_id = hcloud_load_balancer.ingress[0].id
+  protocol         = "tcp"
+  listen_port      = 1935
+  destination_port = 1935
+  proxyprotocol    = false
+
+  health_check {
+    protocol = "tcp"
+    port     = 1935
+    interval = 5
+    timeout  = 3
+    retries  = 2
+  }
 }
 
 # --- Optional NAT Gateway route for private-only pools (db/workers without public IP) ---
