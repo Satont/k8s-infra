@@ -24,6 +24,7 @@ spec:
           retentionPeriod: 7d
           extraArgs:
             otlpGRPCListenAddr: ":4317"
+            retention.maxDiskSpaceUsageBytes: "12GiB"
           persistentVolume:
             enabled: true
             storageClassName: local-path
